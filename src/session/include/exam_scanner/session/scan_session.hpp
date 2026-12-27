@@ -1,0 +1,83 @@
+#pragma once
+
+#include <exam_scanner/core/answer_key.hpp>
+#include <exam_scanner/core/result.hpp>
+#include <exam_scanner/imaging/page_tracker.hpp>
+#include <exam_scanner/imaging/sheet_layout.hpp>
+#include <exam_scanner/imaging/sheet_preprocessor.hpp>
+#include <exam_scanner/recognition/geometry_bubble_recognizer.hpp>
+
+#include <opencv2/core.hpp>
+
+#include <string>
+
+namespace exam_scanner::session {
+
+/// Outcome of feeding one camera/import frame into the session.
+struct ScanOutcome {
+    enum class Kind {
+        /// The frame was recognized as the page currently being shown,
+        /// which was already collected (or failed to collect).
+        PageInProgress,
+        /// The frame showed a page that was already processed earlier.
+        DuplicatePage,
+        /// The page changed while in view (moved, altered): ignored.
+        PageUncertain,
+        /// The frame could not be preprocessed (no paper, truncated...).
+        PreprocessFailed,
+        /// The page was new but its marks could not be recognized.
+        RecognitionFailed,
+        /// A new page was preprocessed, recognized and graded; the
+        /// student result is attached and the page is now processed.
+        StudentCompleted,
+    };
+
+    Kind kind = Kind::PageInProgress;
+    /// Complete grading result; populated only for StudentCompleted.
+    core::StudentResult student;
+    /// Page id assigned by the tracker; 0 when no page was involved.
+    int pageId = 0;
+    /// English diagnostic for the failure kinds.
+    std::string message;
+};
+
+/// Headless scanning workflow over one exam code
+/// (PROJECT_SPEC.md section 4): preprocesses each raw frame, tracks
+/// pages to prevent duplicates (imaging::PageTracker), and for every
+/// newly presented page recognizes the marks and grades the student
+/// against the answer key.
+///
+/// Scope: single-page sheets — every new page completes one student.
+/// Multi-page students and student-identity OCR are later milestones;
+/// until then the caller supplies the student identity per frame.
+///
+/// The raw frame is a cv::Mat by design: session sits below the cv::Mat
+/// boundary with capture/imaging/recognition. The UI layer consumes
+/// ScanOutcome values only. Not thread-safe; the pipeline serializes
+/// frames before calling processFrame().
+class ScanSession {
+public:
+    /// Throws std::invalid_argument when the layout fails validation or
+    /// the answer key is unusable (programming/setup errors; per-frame
+    /// problems are reported through ScanOutcome instead).
+    ScanSession(core::AnswerKey answerKey, imaging::SheetLayout layout);
+
+    /// Runs one raw frame through the whole pipeline and reports what
+    /// happened. Deterministic; never throws for expected failures.
+    ScanOutcome processFrame(const cv::Mat& rawFrame,
+                             const std::string& studentName,
+                             const std::string& className);
+
+    /// Number of students completed so far in this session.
+    int completedCount() const noexcept { return completed_; }
+
+private:
+    core::AnswerKey answerKey_;
+    imaging::SheetLayout layout_;
+    imaging::SheetPreprocessor preprocessor_;
+    imaging::PageTracker tracker_;
+    recognition::GeometryBubbleRecognizer recognizer_;
+    int completed_ = 0;
+};
+
+} // namespace exam_scanner::session

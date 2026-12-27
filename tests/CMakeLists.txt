@@ -198,6 +198,21 @@ add_test(NAME imaging.page_tracker COMMAND test_imaging_page_tracker)
 
 # ---------------------------------------------------------------------------
 
+add_executable(test_session_scan
+    session/test_scan_session.cpp
+)
+
+target_link_libraries(test_session_scan
+    PRIVATE
+        exam_scanner_test_sheet_support
+        exam_scanner::session
+        exam_scanner::warnings
+)
+
+add_test(NAME session.scan COMMAND test_session_scan)
+
+# ---------------------------------------------------------------------------
+
 add_executable(test_recognition_classifier
     recognition/test_mark_classifier.cpp
 )

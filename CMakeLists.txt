@@ -35,6 +35,7 @@ add_subdirectory(src/grading)
 add_subdirectory(src/imaging)
 add_subdirectory(src/recognition)
 add_subdirectory(src/capture)
+add_subdirectory(src/session)
 add_subdirectory(src/ui)
 add_subdirectory(app)
 
