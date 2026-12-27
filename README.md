@@ -5,11 +5,12 @@ recognizes marked answers, grades them against an answer key, and
 exports the results. Built with C++17, Qt 6 Widgets, OpenCV, and ONNX
 Runtime; Linux portability is preserved throughout.
 
-> **Status: M2 complete (Qt application shell).** The build system, test
-> harness, core library, and the Vietnamese Qt Widgets main window exist
-> and are verified building and passing tests on native Windows. None of
-> the scanning, recognition, or grading functionality is implemented yet —
-> see the [roadmap](docs/ARCHITECTURE.md#9-milestones).
+> **Status: M3 complete (domain model + grading engine).** The build
+> system, test harness, core library, the Vietnamese Qt Widgets main
+> window, and the pure-C++ grading engine (spec §5/§6 rules, 64 tests)
+> exist and are verified building and passing tests on native Windows.
+> The imaging/recognition pipeline (M4) is next — see the
+> [roadmap](docs/ARCHITECTURE.md#9-milestones).
 
 ## Requirements
 
@@ -21,9 +22,12 @@ Runtime; Linux portability is preserved throughout.
 | CMake     | ≥ 3.21  |                                                |
 | Git       | ≥ 2.30  |                                                |
 
-Current runtime dependencies: **Qt 6 Widgets only** (OpenCV and ONNX
-Runtime are needed from milestones M3/M6 on — see
-[docs/DEPENDENCIES.md](docs/DEPENDENCIES.md)).
+Current runtime dependencies: **Qt 6 Widgets only** (grading/core are
+pure C++17). OpenCV is required from milestone M4 on — it is built from
+source with the same MinGW toolchain and installed to
+`C:\Users\phong\exam-scanner-deps\opencv` (static libs,
+`core,imgproc,imgcodecs,calib3d`); ONNX Runtime is needed at M6 (see
+[docs/OCR-EVALUATION.md](docs/OCR-EVALUATION.md)).
 
 ## Building on Windows (MinGW, verified)
 
