@@ -5,43 +5,42 @@ recognizes marked answers, grades them against an answer key, and
 exports the results. Built with C++17, Qt 6 Widgets, OpenCV, and ONNX
 Runtime; Linux portability is preserved throughout.
 
-> **Status: foundation stage (M1).** The build system, test harness,
-> documentation, and a minimal core library + application entry point
-> exist. None of the scanning, recognition, or grading functionality is
-> implemented yet — see the [roadmap](docs/ARCHITECTURE.md#9-milestones).
+> **Status: M2 complete (Qt application shell).** The build system, test
+> harness, core library, and the Vietnamese Qt Widgets main window exist
+> and are verified building and passing tests on native Windows. None of
+> the scanning, recognition, or grading functionality is implemented yet —
+> see the [roadmap](docs/ARCHITECTURE.md#9-milestones).
 
 ## Requirements
 
 | Tool      | Version | Notes                                          |
 |-----------|---------|------------------------------------------------|
 | Windows 10+ / Linux | — | Windows is the primary target        |
-| Visual Studio 2022  | with *Desktop development with C++* | Provides MSVC 19.30+, CMake, Ninja |
-| CMake     | ≥ 3.21  | Bundled with VS 2022                           |
-| vcpkg     | current | Set `VCPKG_ROOT`; needed from milestone M2 on  |
+| Qt        | 6.8+    | Qt Widgets; the `mingw_64` kit is used on Windows |
+| Compiler  | GCC 13 (MinGW-w64) or MSVC 19.30+ | Any CMake-supported C++17 compiler |
+| CMake     | ≥ 3.21  |                                                |
 | Git       | ≥ 2.30  |                                                |
 
-At the current stage the project has **no third-party runtime
-dependencies** — it builds with just a compiler and CMake.
+Current runtime dependencies: **Qt 6 Widgets only** (OpenCV and ONNX
+Runtime are needed from milestones M3/M6 on — see
+[docs/DEPENDENCIES.md](docs/DEPENDENCIES.md)).
 
-## Building on Windows
+## Building on Windows (MinGW, verified)
 
-Preferred: the build script (do not run it from the Linux sandbox — it
-targets a native Windows PowerShell):
-
-```powershell
-.\scripts\build-windows.ps1 -Configuration Release -RunTests
-```
-
-Manual, equivalent:
+Requires a Qt 6.8 installation with the `mingw_64` kit (e.g. at
+`C:\Qt\6.8.3\mingw_64`) and GCC + CMake on `PATH` (the Qt online
+installer provides both under `C:\Qt\Tools`):
 
 ```powershell
-cmake --preset windows-msvc
-cmake --build --preset windows-msvc-release
-.\out\build\windows-msvc\Release\ExamScanner.exe
-ctest --preset windows-msvc-release
+$env:Path = "C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\CMake_64\bin;$env:Path"
+cmake --preset windows-mingw
+cmake --build --preset windows-mingw
+ctest --preset windows-mingw
+.\out\build\windows-mingw\app\ExamScanner.exe
 ```
 
-Use `-SkipVcpkgCheck` until vcpkg is set up (vcpkg is not consumed yet).
+An MSVC preset (`windows-msvc`) also exists but requires a Visual Studio
+2022 build tools installation and vcpkg; it has not been verified.
 
 ## Building on Linux
 
@@ -57,13 +56,14 @@ ctest --preset linux-debug
 exam-scanner/
 ├── app/                 # Application entry point (composition root)
 ├── cmake/               # CMake helper modules (warnings, FindONNXRuntime)
-├── docs/                # ARCHITECTURE.md, DEPENDENCIES.md, TESTING.md
+├── docs/                # ARCHITECTURE.md, DEPENDENCIES.md, TESTING.md, OCR-EVALUATION.md
 ├── scripts/             # build-windows.ps1
 ├── src/
-│   └── core/            # Domain library (pure C++17, no dependencies)
+│   ├── core/            # Domain library (pure C++17, no dependencies)
+│   └── ui/              # Qt Widgets presentation (main window)
 ├── tests/               # Test executables + minimal harness (CTest)
 ├── CMakeLists.txt       # Root build script
-└── CMakePresets.json    # windows-msvc / linux-debug / linux-release
+└── CMakePresets.json    # windows-mingw / windows-msvc / linux-*
 ```
 
 ## Documentation
@@ -83,9 +83,9 @@ exam-scanner/
 
 ## Build verification status
 
-Honest disclaimer: this foundation has **not yet been compiled or
-tested anywhere**. The development sandbox contains no C++ compiler or
-CMake (see `docs/DEPENDENCIES.md` §4), and no native Windows build has
-been performed. First verification happens either after toolchain
-installation in the sandbox (Linux only, pending approval) or on the
-first native Windows build.
+Verified on native Windows 11 (2026-12-27) with the `windows-mingw`
+preset (GCC 13.1.0 MinGW-w64, CMake 3.30.5, Qt 6.8.3 `mingw_64`):
+clean configure + build with zero warnings, 2/2 CTest suites passing,
+and the application window launches with the correct Vietnamese title
+and exits cleanly. Not yet verified: the `windows-msvc` preset and
+Linux builds.
