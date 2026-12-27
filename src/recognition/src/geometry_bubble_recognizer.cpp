@@ -28,6 +28,9 @@ struct BubbleMetrics {
     /// thick stroke through the centre covers only directions close to its
     /// own.
     double angularCoverage = 0.0;
+    /// Dark-ink fraction of the gap band between the printed outline's
+    /// expected tail and the outer annulus.
+    double gapBandInk = 0.0;
     bool cross = false;
 };
 
@@ -45,7 +48,7 @@ RecognizeError makeError(RecognizeErrorCode code, std::string message,
 bool isValidConfig(const BubbleClassifierConfig& config)
 {
     return std::isfinite(config.roiScale) && config.roiScale > 1.0
-           && config.canonicalSize >= 8
+           && config.canonicalSize >= 8 && config.canonicalSize <= 1024
            && std::isfinite(config.minRoiPixels) && config.minRoiPixels >= 1.0
            && config.inkFloor >= 0 && config.inkFloor <= 254
            && config.darkDelta > 0 && config.faintDelta > 0
@@ -54,11 +57,17 @@ bool isValidConfig(const BubbleClassifierConfig& config)
            && config.outerAnnulusOuter > config.outerAnnulusInner
            && config.outerAnnulusOuter <= config.roiScale + 1e-9
            && config.circledMinOuterInk > 0.0 && config.circledMinOuterInk <= 1.0
+           && config.gapBandInner > 1.0
+           && config.gapBandOuter > config.gapBandInner
+           && config.gapBandOuter <= config.outerAnnulusInner + 1e-9
            && config.crossOrientationCount >= 2
            && config.crossInRadius > 0.0 && config.crossInRadius < config.crossOuterInner
            && config.crossOuterInner < config.crossOuterRadius
            && config.crossOuterRadius <= config.roiScale + 1e-9
-           && config.crossSampleStep > 0.0
+           && config.crossSampleStep >= 0.01
+           && config.crossOuterRadius / config.crossSampleStep <= 4096.0
+           && config.crossMaxExteriorProbeFraction > 0.0
+           && config.crossMaxExteriorProbeFraction <= 1.0
            && config.crossMinSeparationDegrees > 0.0
            && config.crossMinSeparationDegrees <= 90.0;
 }
@@ -140,6 +149,9 @@ BubbleMetrics measureBubble(const cv::Mat& canonicalRoi, const BubbleClassifierC
     }
     const int inkLimit = std::max(paperLevel - config.darkDelta, config.inkFloor);
     const int faintLimit = std::max(paperLevel - config.faintDelta, config.inkFloor);
+    // The gap band uses a darker limit: the printed outline's anti-aliased
+    // tail must not count as ring ink there.
+    const int gapLimit = std::max(paperLevel - config.gapInkDelta, config.inkFloor);
 
     const auto grayAt = [&blurred](int column, int row) {
         return static_cast<int>(blurred.at<uchar>(row, column));
@@ -153,16 +165,21 @@ BubbleMetrics measureBubble(const cv::Mat& canonicalRoi, const BubbleClassifierC
         return grayAt(column, row) <= inkLimit;
     };
 
-    // Interior ink fractions (r < interiorRadius) and the outer annulus
-    // (r in [outerAnnulusInner, outerAnnulusOuter]).
+    // Interior ink fractions (r < interiorRadius), the outer annulus
+    // (r in [outerAnnulusInner, outerAnnulusOuter]) and the gap band
+    // (r in [gapBandInner, gapBandOuter]).
     const double interiorRadius = config.interiorRadius;
     const double outerInner = config.outerAnnulusInner;
     const double outerOuter = config.outerAnnulusOuter;
+    const double gapInner = config.gapBandInner;
+    const double gapOuter = config.gapBandOuter;
     int interiorTotal = 0;
     int darkCount = 0;
     int faintCount = 0;
     int annulusTotal = 0;
     int annulusDark = 0;
+    int gapTotal = 0;
+    int gapDark = 0;
     for (int row = 0; row < size; ++row) {
         const double v = (static_cast<double>(row) + 0.5) / pixelsPerUnit - scale;
         for (int column = 0; column < size; ++column) {
@@ -184,6 +201,12 @@ BubbleMetrics measureBubble(const cv::Mat& canonicalRoi, const BubbleClassifierC
                 if (dark) {
                     ++annulusDark;
                 }
+            } else if (radiusSquared >= gapInner * gapInner
+                       && radiusSquared <= gapOuter * gapOuter) {
+                ++gapTotal;
+                if (gray <= gapLimit) {
+                    ++gapDark;
+                }
             }
         }
     }
@@ -194,6 +217,9 @@ BubbleMetrics measureBubble(const cv::Mat& canonicalRoi, const BubbleClassifierC
     if (annulusTotal > 0) {
         metrics.outerAnnulusInk =
             static_cast<double>(annulusDark) / static_cast<double>(annulusTotal);
+    }
+    if (gapTotal > 0) {
+        metrics.gapBandInk = static_cast<double>(gapDark) / static_cast<double>(gapTotal);
     }
 
     // Angular coverage: fraction of directions from the centre that are
@@ -240,8 +266,12 @@ BubbleMetrics measureBubble(const cv::Mat& canonicalRoi, const BubbleClassifierC
         int interiorInkSamples = 0;
         int positiveTotal = 0;
         int positiveInk = 0;
+        bool positiveLastInk = false;
+        double positiveLastDistance = -1.0;
         int negativeTotal = 0;
         int negativeInk = 0;
+        bool negativeLastInk = false;
+        double negativeLastDistance = -1.0;
         for (int step = -halfSteps; step <= halfSteps; ++step) {
             const double t = static_cast<double>(step) * config.crossSampleStep;
             const double distance = std::fabs(t);
@@ -258,10 +288,18 @@ BubbleMetrics measureBubble(const cv::Mat& canonicalRoi, const BubbleClassifierC
                     if (ink) {
                         ++positiveInk;
                     }
+                    if (distance > positiveLastDistance) {
+                        positiveLastDistance = distance;
+                        positiveLastInk = ink;
+                    }
                 } else {
                     ++negativeTotal;
                     if (ink) {
                         ++negativeInk;
+                    }
+                    if (distance > negativeLastDistance) {
+                        negativeLastDistance = distance;
+                        negativeLastInk = ink;
                     }
                 }
             }
@@ -275,34 +313,49 @@ BubbleMetrics measureBubble(const cv::Mat& canonicalRoi, const BubbleClassifierC
         const double negativeFraction = negativeTotal > 0
                                             ? static_cast<double>(negativeInk) / negativeTotal
                                             : 0.0;
+        const bool positiveReaches = positiveLastInk;
+        const bool negativeReaches = negativeLastInk;
         Probe& probe = probes[static_cast<std::size_t>(k)];
         probe.interiorStroke = interiorFraction >= config.crossInteriorMin;
-        probe.exteriorStroke = std::min(positiveFraction, negativeFraction) >= config.crossExteriorMin;
+        probe.exteriorStroke = std::min(positiveFraction, negativeFraction) >= config.crossExteriorMin
+                               && positiveReaches && negativeReaches;
     }
 
     // A cross needs two sufficiently separated interior strokes that BOTH
     // protrude beyond the printed bubble: short interior strokes (erased
     // residuals, one stray stroke through the bubble) must not read as a
     // cross, and a cross drawn over a fill still shows its protruding
-    // stroke ends.
-    for (int first = 0; first < config.crossOrientationCount && !metrics.cross; ++first) {
-        const Probe& probeA = probes[static_cast<std::size_t>(first)];
-        if (!probeA.interiorStroke || !probeA.exteriorStroke) {
-            continue;
+    // stroke ends. Additionally, protruding ink must be directional: if
+    // most orientations qualify as protruding strokes, the ink is a
+    // uniform blob (a fill merged with a ring), not an X.
+    const int maxExteriorProbes = static_cast<int>(std::floor(
+        config.crossMaxExteriorProbeFraction * static_cast<double>(config.crossOrientationCount) + 1e-9));
+    int exteriorProbeCount = 0;
+    for (const Probe& probe : probes) {
+        if (probe.exteriorStroke) {
+            ++exteriorProbeCount;
         }
-        for (int second = first + 1; second < config.crossOrientationCount; ++second) {
-            const Probe& probeB = probes[static_cast<std::size_t>(second)];
-            if (!probeB.interiorStroke || !probeB.exteriorStroke) {
+    }
+    if (exteriorProbeCount <= maxExteriorProbes) {
+        for (int first = 0; first < config.crossOrientationCount && !metrics.cross; ++first) {
+            const Probe& probeA = probes[static_cast<std::size_t>(first)];
+            if (!probeA.interiorStroke || !probeA.exteriorStroke) {
                 continue;
             }
-            const double separation = 180.0 * static_cast<double>(second - first)
-                                      / static_cast<double>(config.crossOrientationCount);
-            const double angleBetween = std::min(separation, 180.0 - separation);
-            if (angleBetween + 1e-9 < config.crossMinSeparationDegrees) {
-                continue;
+            for (int second = first + 1; second < config.crossOrientationCount; ++second) {
+                const Probe& probeB = probes[static_cast<std::size_t>(second)];
+                if (!probeB.interiorStroke || !probeB.exteriorStroke) {
+                    continue;
+                }
+                const double separation = 180.0 * static_cast<double>(second - first)
+                                          / static_cast<double>(config.crossOrientationCount);
+                const double angleBetween = std::min(separation, 180.0 - separation);
+                if (angleBetween + 1e-9 < config.crossMinSeparationDegrees) {
+                    continue;
+                }
+                metrics.cross = true;
+                break;
             }
-            metrics.cross = true;
-            break;
         }
     }
 
@@ -324,6 +377,7 @@ core::MarkState classifyBubble(const BubbleMetrics& metrics, const BubbleClassif
     }
     if (metrics.interiorInk <= config.emptyInteriorMax
         && metrics.outerAnnulusInk <= config.emptyMaxOuterInk
+        && metrics.gapBandInk <= config.emptyMaxGapInk
         && metrics.faintInteriorInk < config.faintResidualMax) {
         return core::MarkState::Empty;
     }

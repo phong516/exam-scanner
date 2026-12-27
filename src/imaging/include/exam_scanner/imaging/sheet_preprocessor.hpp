@@ -30,6 +30,10 @@ enum class PreprocessErrorCode {
     DegenerateQuad,
     /// The perspective warp produced no output.
     WarpFailed,
+    /// The detected page is rotated roughly 90 degrees relative to the
+    /// expected orientation (its edge-length aspect is swapped). The
+    /// sheet must be presented roughly upright.
+    PageOrientation,
 };
 
 /// Expected failure returned by SheetPreprocessor::process(). Carried by
@@ -80,9 +84,21 @@ public:
         /// Size of the deskewed output in pixels. Default: A4 portrait at
         /// roughly 150 DPI (1240 x 1754). Layouts are normalized, so any size
         /// works as long as recognition receives an image of at least
-        /// ~40 px per bubble radius.
+        /// ~40 px per bubble radius. Both dimensions must be at least 2
+        /// (a 1-pixel destination cannot define a perspective transform).
         int pageWidth = 1240;
         int pageHeight = 1754;
+        /// Expected page aspect (width / height of the physical sheet) used
+        /// to reject pages presented sideways: a 90-degree-rotated page has
+        /// its edge-length aspect swapped and cannot be deskewed into a
+        /// correct result. A page rotated 180 degrees, however, is
+        /// geometrically indistinguishable from an upright one when the
+        /// corner calibration marks are symmetric (they are, by default):
+        /// callers must present sheets roughly upright; content-based
+        /// orientation detection is future work.
+        double expectedPageAspectRatio = 1240.0 / 1754.0;
+        /// Relative tolerance for the aspect comparison (0, 1).
+        double aspectTolerance = 0.25;
         /// Minimum paper area as a fraction of the whole frame (0, 1].
         double minPaperAreaFraction = 0.10;
         /// Minimum difference between the mean gray of the bright Otsu class

@@ -71,11 +71,14 @@ enum class MarkStyle {
     HatchFill,         ///< dense scribbled pencil hatching across the bubble
     CircledNormal,     ///< hand-drawn wobbly ring around the bubble
     CircledLarge,      ///< large hand-drawn ring well outside the bubble
-    CircledTracedThin, ///< thin ring traced over the printed outline (indistinguishable from Blank; expected Empty)
+    CircledTracedThin, ///< thin ring traced over the printed outline (measured indistinguishable from Blank; expected Empty)
     CircledIncomplete, ///< hand-drawn ring that never closes (ambiguous)
     Crossed,           ///< X through an empty bubble
     CrossedOverCircled, ///< X drawn over a hand-drawn ring
     CrossedOverFilled, ///< X drawn over a filled bubble
+    OverFilled,        ///< solid fill bleeding well past the printed outline (no X)
+    FilledPlusRing,    ///< solid fill plus a hand-drawn ring around it (no X)
+    RingTight,         ///< thin ring drawn tight around the outline (ambiguous)
     HalfFillStroke,    ///< one thick stroke through the bubble (ambiguous)
     SingleSlash,       ///< one thin diagonal slash (ambiguous)
     ErasedLight,       ///< very faint erased streaks (treated as empty)

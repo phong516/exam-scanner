@@ -15,6 +15,7 @@
 #include <opencv2/core.hpp>
 
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -99,6 +100,8 @@ EXAM_TEST_CASE(confidentStylesSurviveSensorNoise)
         MarkStyle::FilledPencil,
         MarkStyle::FilledMarker,
         MarkStyle::HatchFill,
+        MarkStyle::OverFilled,
+        MarkStyle::FilledPlusRing,
         MarkStyle::CircledNormal,
         MarkStyle::CircledLarge,
         MarkStyle::Crossed,
@@ -214,6 +217,41 @@ EXAM_TEST_CASE(tooSmallImageIsRejected)
 
     EXPECT_TRUE(!result.ok());
     EXPECT_TRUE(result.error.code == RecognizeErrorCode::RegionTooSmall);
+}
+
+EXAM_TEST_CASE(invalidClassifierConfigurationsAreRejected)
+{
+    // Configurations that would overflow, loop forever, or sample nothing
+    // must be rejected by the constructor (review finding: unbounded
+    // canonicalSize and crossSampleStep used to be accepted).
+    const std::vector<exam_scanner::recognition::BubbleClassifierConfig> invalid = [] {
+        using Config = exam_scanner::recognition::BubbleClassifierConfig;
+        std::vector<Config> configs;
+        Config hugeRoi;
+        hugeRoi.canonicalSize = 5000; // histogram accumulation overflow territory
+        configs.push_back(hugeRoi);
+        Config tinyStep;
+        tinyStep.crossSampleStep = 1e-12; // step count far beyond int range
+        configs.push_back(tinyStep);
+        Config emptyGap;
+        emptyGap.gapBandOuter = emptyGap.gapBandInner; // empty sampling band
+        configs.push_back(emptyGap);
+        Config annulusOutsideRoi;
+        annulusOutsideRoi.outerAnnulusOuter = 5.0; // beyond the ROI scale
+        configs.push_back(annulusOutsideRoi);
+        return configs;
+    }();
+
+    for (const auto& config : invalid) {
+        bool threw = false;
+        try {
+            const GeometryBubbleRecognizer recognizer(config);
+            (void)recognizer;
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        EXPECT_TRUE(threw);
+    }
 }
 
 int main()

@@ -185,6 +185,28 @@ void drawMark(cv::Mat& page, const BubblePixels& bubble, MarkStyle style, TestRn
         drawFilledEllipse(page, bubble, 0.95, 30);
         drawCross(page, bubble, rng);
         break;
+    case MarkStyle::OverFilled:
+        // Solid fill bleeding ~30% past the printed outline: must stay
+        // Filled, never read as a cross (review finding: the exterior
+        // cross probes used to accept the fill edge).
+        drawFilledEllipse(page, bubble, 1.30, 15);
+        break;
+    case MarkStyle::FilledPlusRing: {
+        // Fill plus a ring around it, with NO cross: must stay Filled.
+        drawFilledEllipse(page, bubble, 0.95, 30);
+        const std::vector<cv::Point> ring = ellipseRing(bubble, 1.22, 0.07, rng);
+        cv::polylines(page, ring, true, cv::Scalar(25), strokePixels(0.27, bubble), cv::LINE_AA);
+        break;
+    }
+    case MarkStyle::RingTight: {
+        // Thin ring drawn tight around the printed outline, below the
+        // outer annulus: must NOT be a confident Empty (review finding:
+        // ink between the interior disk and the outer annulus used to be
+        // invisible to the classifier).
+        const std::vector<cv::Point> ring = ellipseRing(bubble, 1.10, 0.02, rng);
+        cv::polylines(page, ring, true, cv::Scalar(25), strokePixels(0.13, bubble), cv::LINE_AA);
+        break;
+    }
     case MarkStyle::HalfFillStroke: {
         // One thick stroke through the bubble, but clearly thinner than a
         // fill: at ~0.26 radius-units it covers roughly a third of the
@@ -272,9 +294,10 @@ core::MarkState expectedMarkState(MarkStyle style)
     case MarkStyle::ErasedLight:
     case MarkStyle::SmudgeFaint:
     case MarkStyle::CircledTracedThin:
-        // CircledTracedThin: a thin ring traced exactly over the printed
-        // outline with the same line weight is physically indistinguishable
-        // from an untouched bubble (the recognizer documents this).
+        // CircledTracedThin: a thin ring traced over the printed outline
+        // measures like a blank bubble under camera warp (gap-band ink
+        // <= 0.61 vs a tight ring's >= 0.86) and is reported as Empty;
+        // see the recognizer header for the documented trade-off.
         return core::MarkState::Empty;
     case MarkStyle::FilledPencil:
     case MarkStyle::FilledLightPencil:
@@ -288,6 +311,10 @@ core::MarkState expectedMarkState(MarkStyle style)
     case MarkStyle::CrossedOverCircled:
     case MarkStyle::CrossedOverFilled:
         return core::MarkState::Crossed;
+    case MarkStyle::OverFilled:
+    case MarkStyle::FilledPlusRing:
+        return core::MarkState::Filled;
+    case MarkStyle::RingTight:
     case MarkStyle::CircledIncomplete:
     case MarkStyle::HalfFillStroke:
     case MarkStyle::SingleSlash:
@@ -313,6 +340,9 @@ const char* markStyleName(MarkStyle style)
     case MarkStyle::Crossed: return "Crossed";
     case MarkStyle::CrossedOverCircled: return "CrossedOverCircled";
     case MarkStyle::CrossedOverFilled: return "CrossedOverFilled";
+    case MarkStyle::OverFilled: return "OverFilled";
+    case MarkStyle::FilledPlusRing: return "FilledPlusRing";
+    case MarkStyle::RingTight: return "RingTight";
     case MarkStyle::HalfFillStroke: return "HalfFillStroke";
     case MarkStyle::SingleSlash: return "SingleSlash";
     case MarkStyle::ErasedLight: return "ErasedLight";
@@ -338,6 +368,9 @@ const std::vector<MarkStyle>& allMarkStyles()
         MarkStyle::Crossed,
         MarkStyle::CrossedOverCircled,
         MarkStyle::CrossedOverFilled,
+        MarkStyle::OverFilled,
+        MarkStyle::FilledPlusRing,
+        MarkStyle::RingTight,
         MarkStyle::HalfFillStroke,
         MarkStyle::SingleSlash,
         MarkStyle::ErasedLight,

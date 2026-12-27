@@ -62,7 +62,11 @@ double vertexAngleDegrees(const cv::Point2f& previous, const cv::Point2f& curren
 
 bool isValidConfig(const SheetPreprocessor::Config& config)
 {
-    return config.pageWidth >= 1 && config.pageHeight >= 1
+    return config.pageWidth >= 2 && config.pageHeight >= 2
+           && std::isfinite(config.expectedPageAspectRatio)
+           && config.expectedPageAspectRatio > 0.0
+           && std::isfinite(config.aspectTolerance)
+           && config.aspectTolerance > 0.0 && config.aspectTolerance < 1.0
            && std::isfinite(config.minPaperAreaFraction)
            && config.minPaperAreaFraction > 0.0 && config.minPaperAreaFraction <= 1.0
            && std::isfinite(config.minPaperContrast) && config.minPaperContrast >= 0.0
@@ -264,7 +268,45 @@ PreprocessResult SheetPreprocessor::process(const cv::Mat& raw) const
         }
     }
 
-    // 7. Perspective-correct the page to the canonical size.
+    // 7. Orientation check: a page presented roughly sideways has its
+    // edge-length aspect swapped and cannot be deskewed correctly. In-plane
+    // rotation does not change edge lengths, so this is rotation-angle
+    // independent. A 180-degree rotation is NOT detectable this way (or
+    // at all, with symmetric calibration marks) and must be prevented by
+    // the caller presenting sheets roughly upright.
+    {
+        const auto edgeLength = [](const cv::Point2f& a, const cv::Point2f& b) {
+            return std::hypot(static_cast<double>(b.x) - a.x,
+                              static_cast<double>(b.y) - a.y);
+        };
+        const double horizontal =
+            0.5 * (edgeLength(ordered[0], ordered[1]) + edgeLength(ordered[3], ordered[2]));
+        const double vertical =
+            0.5 * (edgeLength(ordered[1], ordered[2]) + edgeLength(ordered[0], ordered[3]));
+        if (horizontal > 0.0 && vertical > 0.0) {
+            const double aspect = horizontal / vertical;
+            const double expected = config_.expectedPageAspectRatio;
+            const double tolerance = config_.aspectTolerance;
+            const bool upright = std::fabs(aspect - expected)
+                                 <= tolerance * expected;
+            const bool sideways = std::fabs(aspect - 1.0 / expected)
+                                  <= tolerance / expected;
+            if (!upright && !sideways) {
+                result.error = makeError(
+                    PreprocessErrorCode::PageOrientation,
+                    "detected page aspect does not match the expected sheet orientation");
+                return result;
+            }
+            if (sideways && !upright) {
+                result.error = makeError(
+                    PreprocessErrorCode::PageOrientation,
+                    "page appears rotated about 90 degrees; present the sheet upright");
+                return result;
+            }
+        }
+    }
+
+    // 8. Perspective-correct the page to the canonical size.
     const std::array<cv::Point2f, 4> destination = {
         cv::Point2f(0.0f, 0.0f),
         cv::Point2f(static_cast<float>(config_.pageWidth - 1), 0.0f),

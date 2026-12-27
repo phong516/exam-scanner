@@ -30,7 +30,7 @@ Milestone roadmap (docs/ARCHITECTURE.md §9):
 | M1 | Foundation (build, presets, test harness, docs) | ✅ Done, verified |
 | M2 | Qt shell: Vietnamese menus (Tệp/Camera/Trợ giúp), splitter placeholders, About dialog | ✅ Done, verified; window launches, correct Unicode title |
 | M3 | Domain model + grading engine | ✅ Done, verified; spec §5/§6 rule tables fully encoded |
-| M4 | Imaging pipeline + geometry bubble recognition | ✅ Done, verified; camera-simulated end-to-end green |
+| M4 | Imaging pipeline + geometry bubble recognition | ✅ Done, verified; camera-simulated end-to-end green; independently reviewed (Kimi reviewer) and remediated |
 | M5 | Capture: file import first, then camera | ❌ Not started (next) |
 | M6 | ONNX OCR (student name/class) | ❌ Not started; approach decided (see §5) |
 | M7 | Storage + CSV export | ❌ Not started |
@@ -63,13 +63,14 @@ Qt Multimedia (`QCamera`) for the camera backend.
   computed aggregates). `src/grading`: `classify` (§5.1/§5.2 selection
   rules), `grade` (scoreQuestion, gradeStudent with error channel).
   64 new tests.
-- **M4** (`7add793`): `src/imaging`: `sheet_layout` (normalized template +
+- **M4** (`7add793` + review-remediation commit): `src/imaging`: `sheet_layout` (normalized template +
   12-rule validation), `layout_mapper`, `sheet_preprocessor` (Otsu → quad →
-  warp), `image_quality` (sharpness/brightness/contrast p99−p1).
-  `src/recognition`: `answer_recognizer` (IAnswerRecognizer),
-  `geometry_bubble_recognizer` (deterministic classifier, documented
-  thresholds in `BubbleClassifierConfig`). Tests: synthetic sheet renderer
-  (`tests/support/SyntheticSheet.{hpp,cpp}`, 18 mark styles, deterministic
+  warp, 90°-orientation rejection), `image_quality` (sharpness/brightness/
+  contrast p99−p1). `src/recognition`: `answer_recognizer`
+  (IAnswerRecognizer), `geometry_bubble_recognizer` (deterministic
+  classifier, documented thresholds in `BubbleClassifierConfig`).
+  Tests: synthetic sheet renderer
+  (`tests/support/SyntheticSheet.{hpp,cpp}`, 21 mark styles, deterministic
   xorshift RNG), simulated camera, 5 new suites.
 
 ## 5. Technical decisions (settled — do not reopen without new evidence)
@@ -94,15 +95,25 @@ Qt Multimedia (`QCamera`) for the camera backend.
 4. **Test harness = minimal dependency-free macros**, not GTest/Qt Test
    (grading/core tests must run with only a compiler). Upgrade path in
    `docs/TESTING.md`.
-5. **Classifier design (M4)**, after empirical failure of the original:
-   Circled = dark ink in the annulus outside the printed outline
-   (r ∈ [1.18, 1.45] in bubble-radius units), NOT radial thickness;
-   Filled = interior ink ≥ 0.60 **and** angular coverage ≥ 0.80 (a fill
-   covers all directions from center; a single stroke does not); Crossed =
-   two ≥60°-apart interior strokes that BOTH protrude outside the bubble
-   (exterior probes) — no `interiorNotFilled` shortcut; Empty = clean
-   interior + clean annulus + faint ink < 0.30. Anything else → Uncertain;
-   the classifier never guesses.
+5. **Classifier design (M4)**, after empirical failure of the original and
+   one independent review round: Circled = dark ink in the annulus outside
+   the printed outline (r ∈ [1.18, 1.45] in bubble-radius units), NOT
+   radial thickness; Filled = interior ink ≥ 0.60 **and** angular
+   coverage ≥ 0.80 (a fill covers all directions from center; a single
+   stroke does not); Crossed = two ≥60°-apart interior strokes that BOTH
+   protrude outside the bubble through the full exterior probe window
+   **with ink at the outermost sample** (a real cross stroke reaches past
+   r = 1.5; an overfilled fill stops at ~0.78 coverage, a fill merged
+   with a ring never inks the outer end — measured) **plus a directionality
+   cap** (at most half the probe orientations may qualify as protruding
+   strokes: uniform blobs are not crosses); Empty = clean interior +
+   clean outer annulus + clean gap band (r ∈ [1.13, 1.18] at an ink
+   limit 80 gray levels below paper — measured under warp: blank and
+   traced-thin ≤ 0.61, a tight ring ≥ 0.86, threshold 0.75) + faint ink
+   < 0.30. Anything else → Uncertain; the classifier never guesses.
+   Configurations are bounds-checked (canonicalSize ≤ 1024,
+   crossSampleStep ≥ 0.01) — oversized/degenerate configs throw from the
+   constructor.
 6. **Fixture semantics**: `CircledTracedThin` (a ring retracing the printed
    outline at the same weight) is physically indistinguishable from Blank
    → expected `Empty` (documented in SyntheticSheet.cpp and the recognizer
@@ -171,6 +182,15 @@ frames, real scanned sheets, real handwriting, Vietnamese OCR accuracy.
    the canvas** — preprocessor correctly rejects with PaperTruncated. Test
    scenarios must keep the page in-frame (≤ ~10° / ≤ 0.06 on the default
    1500×2000 canvas).
+- **Orientation limits (from the independent review)**: a page presented
+   ~90° sideways is rejected with `PageOrientation` (edge-length aspect
+   check, rotation-angle independent). A page presented **180° upside-down
+   is geometrically undetectable** with the default symmetric corner
+   calibration marks and is warped to an upside-down "successful" result —
+   callers must present sheets roughly upright; content-based orientation
+   detection (or asymmetric calibration marks in future templates) is
+   future work. Crosses drawn entirely inside the bubble (strokes not
+   protruding) classify as Uncertain, not Crossed — conservative by design.
 - **Subagent reports are unreliable**: one claimed tests passed that were
    never registered in `tests/CMakeLists.txt` (M3), two ended with
    truncated/garbled reports (M4). Always verify: read the diff, build,

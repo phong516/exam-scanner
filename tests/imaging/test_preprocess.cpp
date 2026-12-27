@@ -222,6 +222,43 @@ EXAM_TEST_CASE(tooSmallPaperIsRejected)
     EXPECT_TRUE(result.error.code == PreprocessErrorCode::PaperTooSmall);
 }
 
+EXAM_TEST_CASE(sidewaysPageIsRejected)
+{
+    // A page presented roughly 90 degrees rotated has its edge-length
+    // aspect swapped; deskewing it would produce a sideways page and
+    // garbage recognition. The preprocessor must reject it (review
+    // finding: this used to be reported as success).
+    const auto layout = makeSyntheticLayout(SyntheticSheetGeometry{}, 5, 4);
+    const MarkGrid marks = assignMarkStyles(5, 4, 11);
+    const cv::Mat page = renderSheet(layout, marks);
+
+    // Canvas wide enough for the page turned sideways (page height 82% of
+    // 2000 = 1640 px becomes the horizontal extent).
+    const auto distortion = makeCameraDistortion(90.0, 0.0, 1700, 2000);
+    const cv::Mat frame = distortSheet(page, distortion, 9);
+
+    const SheetPreprocessor preprocessor;
+    const PreprocessResult result = preprocessor.process(frame);
+
+    EXPECT_TRUE(!result.ok());
+    EXPECT_TRUE(result.error.code == PreprocessErrorCode::PageOrientation);
+    EXPECT_TRUE(result.deskewed.empty());
+}
+
+EXAM_TEST_CASE(degenerateOutputSizeIsRejected)
+{
+    const Frame frame = makeFrame(5, 3.0, 0.05, 8);
+
+    SheetPreprocessor::Config config;
+    config.pageWidth = 1; // a 1-pixel destination cannot define a warp
+    const SheetPreprocessor preprocessor(config);
+
+    const PreprocessResult result = preprocessor.process(frame.cameraFrame);
+
+    EXPECT_TRUE(!result.ok());
+    EXPECT_TRUE(result.error.code == PreprocessErrorCode::InvalidConfig);
+}
+
 EXAM_TEST_CASE(emptyAndUnsupportedImagesAreRejected)
 {
     const SheetPreprocessor preprocessor;
