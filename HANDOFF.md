@@ -1,8 +1,9 @@
 # HANDOFF — Exam Scanner (Offline bài thi trắc nghiệm)
 
 Prepared 2026-12-27 for a model/provider handoff. Factual snapshot of the
-repository at commit `7add793`. Persistent project rules live in
-`AGENTS.md`; the full requirements contract is `PROJECT_SPEC.md`.
+repository at commit `007c237` (M4 plus two independent-review remediation
+rounds). Persistent project rules live in `AGENTS.md`; the full
+requirements contract is `PROJECT_SPEC.md`.
 
 ## 1. Project overview
 
@@ -228,8 +229,9 @@ frames, real scanned sheets, real handwriting, Vietnamese OCR accuracy.
 
 - Branch: `feature/project-foundation` (has never been merged to `main`;
   `main` sits at `d0d07ec` "init").
-- HEAD: `7add793` "feat(imaging,recognition): M4 imaging pipeline and
-  geometry bubble recognition".
+- HEAD: `007c237` "fix(recognition): close residual config-validation
+  gaps from review verification". M4 review history: `7add793` (M4),
+  `0f5ca15` (first review round), `007c237` (verification round).
 - Working tree clean except untracked harness-injected
   `.opencode/skills/{grill-me,grilling,handoff}/` — leave them untracked.
 - No stashes.
