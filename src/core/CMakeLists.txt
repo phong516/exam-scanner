@@ -5,6 +5,12 @@
 # nothing. See docs/ARCHITECTURE.md for the module map.
 
 add_library(exam_scanner_core STATIC
+    include/exam_scanner/core/answer_key.hpp
+    include/exam_scanner/core/question.hpp
+    include/exam_scanner/core/result.hpp
+    include/exam_scanner/core/version.hpp
+    src/answer_key.cpp
+    src/result.cpp
     src/version.cpp
 )
 

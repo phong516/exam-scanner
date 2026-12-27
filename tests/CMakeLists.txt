@@ -48,3 +48,75 @@ target_link_libraries(test_support_framework
 )
 
 add_test(NAME support.framework COMMAND test_support_framework)
+
+# ---------------------------------------------------------------------------
+
+add_executable(test_core_answer_key
+    core/test_answer_key.cpp
+)
+
+target_link_libraries(test_core_answer_key
+    PRIVATE
+        exam_scanner::core
+        exam_scanner::warnings
+)
+
+target_include_directories(test_core_answer_key
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
+)
+
+add_test(NAME core.answer_key COMMAND test_core_answer_key)
+
+# ---------------------------------------------------------------------------
+
+add_executable(test_core_result
+    core/test_result.cpp
+)
+
+target_link_libraries(test_core_result
+    PRIVATE
+        exam_scanner::core
+        exam_scanner::warnings
+)
+
+target_include_directories(test_core_result
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
+)
+
+add_test(NAME core.result COMMAND test_core_result)
+
+# ---------------------------------------------------------------------------
+
+add_executable(test_grading_classify
+    grading/test_classify.cpp
+)
+
+target_link_libraries(test_grading_classify
+    PRIVATE
+        exam_scanner::grading
+        exam_scanner::warnings
+)
+
+target_include_directories(test_grading_classify
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
+)
+
+add_test(NAME grading.classify COMMAND test_grading_classify)
+
+# ---------------------------------------------------------------------------
+
+add_executable(test_grading_scoring
+    grading/test_scoring.cpp
+)
+
+target_link_libraries(test_grading_scoring
+    PRIVATE
+        exam_scanner::grading
+        exam_scanner::warnings
+)
+
+target_include_directories(test_grading_scoring
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
+)
+
+add_test(NAME grading.scoring COMMAND test_grading_scoring)
