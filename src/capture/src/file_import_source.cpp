@@ -31,9 +31,11 @@ bool hasImageExtension(const fs::path& path)
 
 } // namespace
 
-FileImportSource::FileImportSource(std::string directory, std::vector<std::string> files)
+FileImportSource::FileImportSource(std::string directory, std::vector<std::string> files,
+                                   std::vector<std::string> unverifiableImages)
     : directory_(std::move(directory))
     , files_(std::move(files))
+    , skipped_(std::move(unverifiableImages))
 {
 }
 
@@ -45,23 +47,51 @@ std::unique_ptr<FileImportSource> FileImportSource::open(const std::string& dire
     std::error_code filesystemError;
     const fs::path path(directory);
 
-    if (!fs::exists(path, filesystemError)) {
+    // An error from exists()/is_directory() (e.g. a parent directory
+    // without search permission) is distinct from a negative result: the
+    // path may well exist. Report it as a read failure, not as
+    // "not found" / "not a directory", so the UI does not give wrong
+    // recovery guidance.
+    const bool exists = fs::exists(path, filesystemError);
+    if (filesystemError) {
+        error.code = FileImportErrorCode::EnumerationFailed;
+        error.message = "path could not be examined: " + filesystemError.message();
+        return nullptr;
+    }
+    if (!exists) {
         error.code = FileImportErrorCode::DirectoryNotFound;
         error.message = "directory does not exist: " + directory;
         return nullptr;
     }
-    if (!fs::is_directory(path, filesystemError)) {
+    const bool isDirectory = fs::is_directory(path, filesystemError);
+    if (filesystemError) {
+        error.code = FileImportErrorCode::EnumerationFailed;
+        error.message = "path could not be examined: " + filesystemError.message();
+        return nullptr;
+    }
+    if (!isDirectory) {
         error.code = FileImportErrorCode::NotADirectory;
         error.message = "not a directory: " + directory;
         return nullptr;
     }
 
     std::vector<std::string> files;
+    std::vector<std::string> unverifiable;
     try {
         for (const fs::directory_entry& entry : fs::directory_iterator(path)) {
             if (!entry.is_regular_file(filesystemError)) {
-                filesystemError.clear();
-                continue;
+                if (filesystemError) {
+                    // The entry's status could not be determined (e.g. no
+                    // search permission on the directory): record entries
+                    // that look like images so they are visible in the
+                    // skipped list instead of silently disappearing.
+                    filesystemError.clear();
+                    if (hasImageExtension(entry.path())) {
+                        unverifiable.push_back(entry.path().filename().string());
+                    }
+                    continue;
+                }
+                continue; // a directory or other non-regular entry
             }
             if (hasImageExtension(entry.path())) {
                 files.push_back(entry.path().filename().string());
@@ -77,6 +107,13 @@ std::unique_ptr<FileImportSource> FileImportSource::open(const std::string& dire
     }
 
     if (files.empty()) {
+        if (!unverifiable.empty()) {
+            // The directory lists image files but none of them could be
+            // examined: that is a read failure, not "no images".
+            error.code = FileImportErrorCode::EnumerationFailed;
+            error.message = "directory entries could not be examined: " + directory;
+            return nullptr;
+        }
         error.code = FileImportErrorCode::NoImageFiles;
         error.message = "directory contains no image files: " + directory;
         return nullptr;
@@ -84,7 +121,7 @@ std::unique_ptr<FileImportSource> FileImportSource::open(const std::string& dire
 
     std::sort(files.begin(), files.end());
     return std::unique_ptr<FileImportSource>(
-        new FileImportSource(directory, std::move(files)));
+        new FileImportSource(directory, std::move(files), std::move(unverifiable)));
 }
 
 std::optional<RawImage> FileImportSource::next()

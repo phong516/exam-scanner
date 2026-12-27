@@ -74,15 +74,21 @@ public:
     /// decoded.
     int skippedFileCount() const;
 
-    /// Paths of the skipped files, in the order they were encountered.
+    /// Paths of the skipped files, in the order they were encountered:
+    /// entries whose status could not be examined at open time (e.g.
+    /// permission problems) first, then files that could not be decoded
+    /// during next().
     const std::vector<std::string>& skippedFiles() const;
 
 private:
-    FileImportSource(std::string directory, std::vector<std::string> files);
+    FileImportSource(std::string directory, std::vector<std::string> files,
+                     std::vector<std::string> unverifiableImages);
 
     std::string directory_;
     std::vector<std::string> files_;
     std::size_t nextIndex_ = 0;
+    /// Files recorded as skipped: unverifiable-at-open entries first,
+    /// then files that failed to decode in next().
     std::vector<std::string> skipped_;
 };
 

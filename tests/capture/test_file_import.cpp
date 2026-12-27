@@ -136,8 +136,8 @@ EXAM_TEST_CASE(framesCarryIndexAndDescription)
         // preserved the pixels.
         EXPECT_TRUE(first->image.at<cv::Vec3b>(0, 0)[0] < second->image.at<cv::Vec3b>(0, 0)[0]);
     }
-    EXPECT_TRUE(source->describe().find(directory.filename().string()) != std::string::npos
-                || source->describe().find("import of") != std::string::npos);
+    // describe() has the documented exact format.
+    EXPECT_EQ(source->describe(), std::string("import of ") + directory.string());
 }
 
 EXAM_TEST_CASE(unreadableFilesAreSkippedAndRecorded)
@@ -156,12 +156,16 @@ EXAM_TEST_CASE(unreadableFilesAreSkippedAndRecorded)
     EXPECT_TRUE(first.has_value());
     if (first) {
         EXPECT_EQ(first->source, std::string("01.png"));
+        // Indexes are enumeration positions: the corrupt file keeps 02's
+        // slot, so the second readable frame is index 2.
+        EXPECT_EQ(first->index, 0);
     }
     // 02.png is corrupt: skipped, not yielded, and recorded.
     const std::optional<RawImage> second = source->next();
     EXPECT_TRUE(second.has_value());
     if (second) {
         EXPECT_EQ(second->source, std::string("03.png"));
+        EXPECT_EQ(second->index, 2);
     }
     EXPECT_EQ(source->skippedFileCount(), 1);
     EXPECT_EQ(source->skippedFiles().size(), std::size_t(1));
@@ -209,6 +213,13 @@ EXAM_TEST_CASE(directoryWithoutImagesIsAnOpenError)
     EXPECT_TRUE(error.code == FileImportErrorCode::NoImageFiles);
     EXPECT_TRUE(!error.message.empty());
 }
+
+// There is no test case for EnumerationFailed: on this platform (MinGW
+// std::filesystem), paths that are too long or contain illegal characters
+// report a clean "not found" rather than an error code, and a
+// permission-denied directory cannot be set up portably without breaking
+// the test's own cleanup. The code path stays covered by the
+// filesystem_error catch and the error-code checks in open().
 
 EXAM_TEST_CASE(importedSheetsGradeToTheExpectedResults)
 {
