@@ -1,16 +1,27 @@
-// Exam Scanner - application entry point.
+// Exam Scanner - application entry point (composition root).
 //
-// Foundation milestone: this executable only proves that the build works
-// and that the core library is linked. The real bootstrap (QApplication,
-// main window, module wiring) arrives with the UI milestone; see
-// docs/ARCHITECTURE.md for the roadmap.
+// Creates the Qt application object and shows the main window. Future
+// milestones wire the service modules into the UI here; see
+// docs/ARCHITECTURE.md.
 
 #include <exam_scanner/core/version.hpp>
+#include <exam_scanner/ui/MainWindow.hpp>
 
-#include <cstdio>
+#include <QApplication>
+#include <QString>
 
-int main()
+int main(int argc, char* argv[])
 {
-    std::printf("Exam Scanner %s\n", exam_scanner::core::versionString().c_str());
-    return 0;
+    QApplication app(argc, argv);
+
+    QApplication::setOrganizationName(QStringLiteral("ExamScanner"));
+    QApplication::setApplicationName(QStringLiteral("ExamScanner"));
+    QApplication::setApplicationVersion(
+        QString::fromStdString(exam_scanner::core::versionString()));
+
+    exam_scanner::ui::MainWindow window;
+    window.resize(1200, 800);
+    window.show();
+
+    return app.exec();
 }

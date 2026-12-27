@@ -31,6 +31,7 @@ option(EXAM_SCANNER_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 # ---------------------------------------------------------------------------
 
 add_subdirectory(src/core)
+add_subdirectory(src/ui)
 add_subdirectory(app)
 
 if(EXAM_SCANNER_BUILD_TESTS)
