@@ -1,0 +1,22 @@
+# Normalize line endings on check-in; Git decides per-platform on checkout.
+* text=auto
+
+# Windows scripts must always use CRLF.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Unix scripts must always use LF.
+*.sh text eol=lf
+
+# Binary assets (future test fixtures and ONNX models).
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.bmp binary
+*.tif binary
+*.tiff binary
+*.onnx binary
+*.pdf binary
+*.sqlite binary
+*.db binary

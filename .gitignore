@@ -1,0 +1,18 @@
+# Build directories (CMake preset output)
+out/
+build/
+cmake-build-*/
+
+# vcpkg dependency installs
+vcpkg_installed/
+
+# IDE / tooling
+.vs/
+.vscode/
+.idea/
+*.user
+compile_commands.json
+
+# Operating systems
+Thumbs.db
+.DS_Store
