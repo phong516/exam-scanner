@@ -32,7 +32,7 @@ Milestone roadmap (docs/ARCHITECTURE.md §9):
 | M2 | Qt shell: Vietnamese menus (Tệp/Camera/Trợ giúp), splitter placeholders, About dialog | ✅ Done, verified; window launches, correct Unicode title |
 | M3 | Domain model + grading engine | ✅ Done, verified; spec §5/§6 rule tables fully encoded |
 | M4 | Imaging pipeline + geometry bubble recognition | ✅ Done, verified; camera-simulated end-to-end green; independently reviewed (Kimi reviewer) and remediated |
-| M5 | Capture: file import first, then camera | 🔶 M5a done (FileImportSource + ISheetImageSource, verified); M5c camera + page tracking not started |
+| M5 | Capture: file import first, then camera | 🔶 M5a done (FileImportSource, reviewed); page tracking done (PageTracker, commit f4f4271, review pending); CameraSource not started |
 | M6 | ONNX OCR (student name/class) | ❌ Not started; approach decided (see §5) |
 | M7 | Storage + CSV export | ❌ Not started |
 
@@ -44,19 +44,18 @@ menus exist but all actions except Thoát/Giới thiệu are placeholder no-ops.
 
 ## 3. Current task
 
-No work is in flight; the working tree is clean. The next task is **M5c:
-camera capture** — `CameraSource` behind the existing `ISheetImageSource`
-interface (src/capture), plus page tracking / duplicate prevention
-(spec §4.1). Prerequisite decision: camera backend — Qt Multimedia
-(`QCamera`, no OpenCV rebuild; recommended first try) vs OpenCV
-`VideoCapture` (requires rebuilding OpenCV with the `videoio` module).
-M5b-style wiring (source → preprocessor → recognizer → grading) is proven
-in tests/capture/test_file_import.cpp and can be reused directly.
+No work is in flight; the working tree is clean. Remaining for **M5c**: only
+`CameraSource` (live camera behind `ISheetImageSource`) and wiring the
+pipeline (source → PageTracker → preprocessor → recognizer → grading)
+into a session/UI flow. Backend decision pending: Qt Multimedia
+(`QCamera`, no OpenCV rebuild — try first) vs OpenCV `VideoCapture`
+(~30 min rebuild adding `videoio`). PageTracker (imaging/page_tracker.hpp)
+is ready to consume: `consider(deskewed)` per frame, `markCurrentProcessed()`
+when a page completes.
 
-Note: during M5a the subagent models (implementer `deepseek-v4.1-flash-
-flex-50`, reviewer `kimi-k3.1-pro-flex`) became unavailable (provider
-outage) — implementation and review were done by the main agent. Re-test
-subagent availability before relying on delegation.
+Pending review debt: commit `f4f4271` (PageTracker) was NOT reviewed by
+the Kimi reviewer (credit economy) — run a review round on it before
+building further on it: `git show f4f4271`.
 
 ## 4. Changes made (per milestone, all committed)
 
