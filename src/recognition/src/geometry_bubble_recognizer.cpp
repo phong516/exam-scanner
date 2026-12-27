@@ -52,18 +52,35 @@ bool isValidConfig(const BubbleClassifierConfig& config)
            && std::isfinite(config.minRoiPixels) && config.minRoiPixels >= 1.0
            && config.inkFloor >= 0 && config.inkFloor <= 254
            && config.darkDelta > 0 && config.faintDelta > 0
-           && config.interiorRadius > 0.0 && config.interiorRadius < 1.0
+           && std::isfinite(config.interiorRadius) && config.interiorRadius < 1.0
+           && config.interiorRadius >= 2.0 * config.roiScale / static_cast<double>(config.canonicalSize)
+           && std::isfinite(config.outerAnnulusInner)
            && config.outerAnnulusInner > 1.0
+           && std::isfinite(config.outerAnnulusOuter)
            && config.outerAnnulusOuter > config.outerAnnulusInner
            && config.outerAnnulusOuter <= config.roiScale + 1e-9
+           && config.outerAnnulusOuter - config.outerAnnulusInner
+                  >= 2.0 * config.roiScale / static_cast<double>(config.canonicalSize)
            && config.circledMinOuterInk > 0.0 && config.circledMinOuterInk <= 1.0
+           && std::isfinite(config.gapBandInner)
            && config.gapBandInner > 1.0
+           && std::isfinite(config.gapBandOuter)
            && config.gapBandOuter > config.gapBandInner
            && config.gapBandOuter <= config.outerAnnulusInner + 1e-9
+           // The discretized band must contain sample pixel centres: its
+           // width has to span at least one canonical pixel spacing.
+           && config.gapBandOuter - config.gapBandInner
+                  >= 2.0 * config.roiScale / static_cast<double>(config.canonicalSize)
+           && config.gapInkDelta > 0 && config.gapInkDelta <= 254
+           && std::isfinite(config.emptyMaxGapInk)
+           && config.emptyMaxGapInk >= 0.0 && config.emptyMaxGapInk <= 1.0
            && config.crossOrientationCount >= 2
            && config.crossInRadius > 0.0 && config.crossInRadius < config.crossOuterInner
+           && std::isfinite(config.crossOuterInner)
            && config.crossOuterInner < config.crossOuterRadius
+           && std::isfinite(config.crossOuterRadius)
            && config.crossOuterRadius <= config.roiScale + 1e-9
+           && std::isfinite(config.crossSampleStep)
            && config.crossSampleStep >= 0.01
            && config.crossOuterRadius / config.crossSampleStep <= 4096.0
            && config.crossMaxExteriorProbeFraction > 0.0
@@ -217,9 +234,18 @@ BubbleMetrics measureBubble(const cv::Mat& canonicalRoi, const BubbleClassifierC
     if (annulusTotal > 0) {
         metrics.outerAnnulusInk =
             static_cast<double>(annulusDark) / static_cast<double>(annulusTotal);
+    } else {
+        // Defensive: an unsampled annulus means the configuration is
+        // degenerate (validation should prevent this). A mid-range value
+        // blocks both the Empty and the Circled gate, so the bubble can
+        // only be classified as Uncertain.
+        metrics.outerAnnulusInk = 0.5;
     }
     if (gapTotal > 0) {
         metrics.gapBandInk = static_cast<double>(gapDark) / static_cast<double>(gapTotal);
+    } else {
+        // Defensive, same reasoning: no samples must not read as "no ink".
+        metrics.gapBandInk = 1.0;
     }
 
     // Angular coverage: fraction of directions from the centre that are

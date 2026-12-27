@@ -15,6 +15,7 @@
 #include <opencv2/core.hpp>
 
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -233,9 +234,26 @@ EXAM_TEST_CASE(invalidClassifierConfigurationsAreRejected)
         Config tinyStep;
         tinyStep.crossSampleStep = 1e-12; // step count far beyond int range
         configs.push_back(tinyStep);
+        Config infiniteStep;
+        infiniteStep.crossSampleStep = std::numeric_limits<double>::infinity();
+        configs.push_back(infiniteStep);
         Config emptyGap;
         emptyGap.gapBandOuter = emptyGap.gapBandInner; // empty sampling band
         configs.push_back(emptyGap);
+        Config unsampleableGap;
+        unsampleableGap.canonicalSize = 8;
+        unsampleableGap.gapBandInner = 1.17; // narrower than one pixel spacing
+        unsampleableGap.gapBandOuter = 1.18;
+        configs.push_back(unsampleableGap);
+        Config negativeGapDelta;
+        negativeGapDelta.gapInkDelta = -1; // gap limit above paper level
+        configs.push_back(negativeGapDelta);
+        Config hugeGapDelta;
+        hugeGapDelta.gapInkDelta = 1000000; // overflow territory
+        configs.push_back(hugeGapDelta);
+        Config nanGapThreshold;
+        nanGapThreshold.emptyMaxGapInk = std::numeric_limits<double>::quiet_NaN();
+        configs.push_back(nanGapThreshold);
         Config annulusOutsideRoi;
         annulusOutsideRoi.outerAnnulusOuter = 5.0; // beyond the ROI scale
         configs.push_back(annulusOutsideRoi);
