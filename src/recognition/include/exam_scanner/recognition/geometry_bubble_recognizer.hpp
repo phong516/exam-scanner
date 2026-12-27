@@ -116,7 +116,10 @@ struct BubbleClassifierConfig {
     /// An empty bubble has an essentially clean interior.
     double emptyInteriorMax = 0.06;
     /// An empty bubble has essentially no ink around the printed outline.
-    double emptyMaxOuterInk = 0.12;
+    /// Measured under the simulated camera: warped blanks reach up to
+    /// ~0.14 here (warp smear of the outline tail); a tight ring reads
+    /// >= 0.26. 0.18 separates both with margin.
+    double emptyMaxOuterInk = 0.18;
     /// Gap band between the printed outline's expected anti-aliased tail
     /// and the outer annulus. A blank bubble has only the fading outline
     /// tail there; a thin hand-drawn ring drawn tight around the bubble

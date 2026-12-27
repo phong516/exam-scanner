@@ -212,3 +212,20 @@ target_link_libraries(test_recognition_pipeline
 )
 
 add_test(NAME recognition.pipeline COMMAND test_recognition_pipeline)
+
+# ---------------------------------------------------------------------------
+
+add_executable(test_capture_file_import
+    capture/test_file_import.cpp
+)
+
+target_link_libraries(test_capture_file_import
+    PRIVATE
+        exam_scanner_test_sheet_support
+        exam_scanner::capture
+        exam_scanner::recognition
+        exam_scanner::grading
+        exam_scanner::warnings
+)
+
+add_test(NAME capture.file_import COMMAND test_capture_file_import)
