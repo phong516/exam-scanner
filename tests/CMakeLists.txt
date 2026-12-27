@@ -184,6 +184,20 @@ add_test(NAME imaging.quality COMMAND test_imaging_quality)
 
 # ---------------------------------------------------------------------------
 
+add_executable(test_imaging_page_tracker
+    imaging/test_page_tracker.cpp
+)
+
+target_link_libraries(test_imaging_page_tracker
+    PRIVATE
+        exam_scanner_test_sheet_support
+        exam_scanner::warnings
+)
+
+add_test(NAME imaging.page_tracker COMMAND test_imaging_page_tracker)
+
+# ---------------------------------------------------------------------------
+
 add_executable(test_recognition_classifier
     recognition/test_mark_classifier.cpp
 )

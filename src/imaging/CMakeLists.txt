@@ -12,10 +12,12 @@ find_package(OpenCV REQUIRED COMPONENTS core imgproc)
 add_library(exam_scanner_imaging STATIC
     include/exam_scanner/imaging/image_quality.hpp
     include/exam_scanner/imaging/layout_mapper.hpp
+    include/exam_scanner/imaging/page_tracker.hpp
     include/exam_scanner/imaging/sheet_layout.hpp
     include/exam_scanner/imaging/sheet_preprocessor.hpp
     src/image_quality.cpp
     src/layout_mapper.cpp
+    src/page_tracker.cpp
     src/sheet_layout.cpp
     src/sheet_preprocessor.cpp
 )
