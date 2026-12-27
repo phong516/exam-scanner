@@ -1,0 +1,31 @@
+# Answer-mark recognition.
+#
+# Deterministic, geometry-based recognition of bubble marks over a deskewed
+# page image and a SheetLayout (spec 5: no machine learning). Recognition owns
+# its result types and depends only on core, imaging and OpenCV; it never
+# depends on grading or Qt. See docs/ARCHITECTURE.md section 4.6.
+
+find_package(OpenCV REQUIRED COMPONENTS core imgproc)
+
+add_library(exam_scanner_recognition STATIC
+    include/exam_scanner/recognition/answer_recognizer.hpp
+    include/exam_scanner/recognition/geometry_bubble_recognizer.hpp
+    src/geometry_bubble_recognizer.cpp
+)
+
+add_library(exam_scanner::recognition ALIAS exam_scanner_recognition)
+
+target_include_directories(exam_scanner_recognition
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+
+target_link_libraries(exam_scanner_recognition
+    PUBLIC
+        exam_scanner::core
+        exam_scanner::imaging
+        opencv_core
+        opencv_imgproc
+    PRIVATE
+        exam_scanner::warnings
+)

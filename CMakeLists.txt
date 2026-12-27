@@ -32,6 +32,8 @@ option(EXAM_SCANNER_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
 add_subdirectory(src/core)
 add_subdirectory(src/grading)
+add_subdirectory(src/imaging)
+add_subdirectory(src/recognition)
 add_subdirectory(src/ui)
 add_subdirectory(app)
 

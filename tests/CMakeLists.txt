@@ -120,3 +120,95 @@ target_include_directories(test_grading_scoring
 )
 
 add_test(NAME grading.scoring COMMAND test_grading_scoring)
+
+# ---------------------------------------------------------------------------
+
+# Shared synthetic-sheet renderer used by the imaging and recognition
+# test suites (spec 5.5: camera-free recognition testing).
+add_library(exam_scanner_test_sheet_support STATIC
+    support/SyntheticSheet.cpp
+)
+
+target_include_directories(exam_scanner_test_sheet_support
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support
+)
+
+target_link_libraries(exam_scanner_test_sheet_support
+    PUBLIC
+        exam_scanner::imaging
+    PRIVATE
+        exam_scanner::warnings
+)
+
+# ---------------------------------------------------------------------------
+
+add_executable(test_imaging_layout
+    imaging/test_layout.cpp
+)
+
+target_link_libraries(test_imaging_layout
+    PRIVATE
+        exam_scanner_test_sheet_support
+        exam_scanner::warnings
+)
+
+add_test(NAME imaging.layout COMMAND test_imaging_layout)
+
+# ---------------------------------------------------------------------------
+
+add_executable(test_imaging_preprocess
+    imaging/test_preprocess.cpp
+)
+
+target_link_libraries(test_imaging_preprocess
+    PRIVATE
+        exam_scanner_test_sheet_support
+        exam_scanner::warnings
+)
+
+add_test(NAME imaging.preprocess COMMAND test_imaging_preprocess)
+
+# ---------------------------------------------------------------------------
+
+add_executable(test_imaging_quality
+    imaging/test_quality.cpp
+)
+
+target_link_libraries(test_imaging_quality
+    PRIVATE
+        exam_scanner_test_sheet_support
+        exam_scanner::warnings
+)
+
+add_test(NAME imaging.quality COMMAND test_imaging_quality)
+
+# ---------------------------------------------------------------------------
+
+add_executable(test_recognition_classifier
+    recognition/test_mark_classifier.cpp
+)
+
+target_link_libraries(test_recognition_classifier
+    PRIVATE
+        exam_scanner_test_sheet_support
+        exam_scanner::recognition
+        exam_scanner::warnings
+)
+
+add_test(NAME recognition.classifier COMMAND test_recognition_classifier)
+
+# ---------------------------------------------------------------------------
+
+add_executable(test_recognition_pipeline
+    recognition/test_pipeline.cpp
+)
+
+target_link_libraries(test_recognition_pipeline
+    PRIVATE
+        exam_scanner_test_sheet_support
+        exam_scanner::recognition
+        exam_scanner::grading
+        exam_scanner::warnings
+)
+
+add_test(NAME recognition.pipeline COMMAND test_recognition_pipeline)
