@@ -3,6 +3,23 @@
     "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
     "configurePresets": [
         {
+            "name": "windows-mingw",
+            "displayName": "Windows x64 (MinGW GCC, Qt from C:/Qt)",
+            "description": "Single-config MinGW Makefiles generator. Qt is expected from C:/Qt/6.8.3/mingw_64 (Qt online installer). No vcpkg required.",
+            "generator": "MinGW Makefiles",
+            "binaryDir": "${sourceDir}/out/build/windows-mingw",
+            "installDir": "${sourceDir}/out/install/windows-mingw",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            },
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_PREFIX_PATH": "C:/Qt/6.8.3/mingw_64"
+            }
+        },
+        {
             "name": "windows-msvc",
             "displayName": "Windows x64 (MSVC, Visual Studio 2022, vcpkg)",
             "description": "Multi-config Visual Studio generator. Dependencies are provided by vcpkg via VCPKG_ROOT. The vcpkg toolchain is a no-op until the project actually consumes third-party libraries.",
@@ -51,6 +68,10 @@
     ],
     "buildPresets": [
         {
+            "name": "windows-mingw",
+            "configurePreset": "windows-mingw"
+        },
+        {
             "name": "windows-msvc-debug",
             "displayName": "Build (Debug)",
             "configurePreset": "windows-msvc",
@@ -72,6 +93,12 @@
         }
     ],
     "testPresets": [
+        {
+            "name": "windows-mingw",
+            "configurePreset": "windows-mingw",
+            "output": { "outputOnFailure": true },
+            "execution": { "stopOnFailure": false }
+        },
         {
             "name": "windows-msvc-debug",
             "displayName": "Test (Debug)",
