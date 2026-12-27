@@ -39,10 +39,12 @@ Prefer parallel delegation only when tasks are independent.
 
 # Environment and Safety Rules
 
-- All agent execution must happen inside Docker Sandbox.
-- Never execute commands on the Windows host.
-- Never access files outside the assigned workspace.
-- Never access Windows user directories, SSH keys,
+- Docker Sandboxes are NOT used. Do not create, request,
+  or wait for sandboxes. All work happens directly in
+  this repository.
+- You may only edit this repository (the working tree at
+  the repo root). Never modify files outside it.
+- Do not access Windows user directories, SSH keys,
   credentials, or unrelated projects.
 - Do not install system packages or change environment
   configuration without asking the user first.
