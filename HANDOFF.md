@@ -32,7 +32,7 @@ Milestone roadmap (docs/ARCHITECTURE.md §9):
 | M2 | Qt shell: Vietnamese menus (Tệp/Camera/Trợ giúp), splitter placeholders, About dialog | ✅ Done, verified; window launches, correct Unicode title |
 | M3 | Domain model + grading engine | ✅ Done, verified; spec §5/§6 rule tables fully encoded |
 | M4 | Imaging pipeline + geometry bubble recognition | ✅ Done, verified; camera-simulated end-to-end green; independently reviewed (Kimi reviewer) and remediated |
-| M5 | Capture: file import first, then camera | ❌ Not started (next) |
+| M5 | Capture: file import first, then camera | 🔶 M5a done (FileImportSource + ISheetImageSource, verified); M5c camera + page tracking not started |
 | M6 | ONNX OCR (student name/class) | ❌ Not started; approach decided (see §5) |
 | M7 | Storage + CSV export | ❌ Not started |
 
@@ -44,13 +44,19 @@ menus exist but all actions except Thoát/Giới thiệu are placeholder no-ops.
 
 ## 3. Current task
 
-No work is in flight; the working tree is clean. The next task is **M5:
-capture** — first `FileImportSource` (batch image/PDF import → feed
-`SheetPreprocessor`), then `CameraSource` (live camera). Architecture
-sketch: `ISheetImageSource` interface in `src/capture` (ARCHITECTURE.md
-§4.5), the only module touching camera APIs. M5 also needs a decision:
-OpenCV `VideoCapture` (would require rebuilding OpenCV with `videoio`) vs
-Qt Multimedia (`QCamera`) for the camera backend.
+No work is in flight; the working tree is clean. The next task is **M5c:
+camera capture** — `CameraSource` behind the existing `ISheetImageSource`
+interface (src/capture), plus page tracking / duplicate prevention
+(spec §4.1). Prerequisite decision: camera backend — Qt Multimedia
+(`QCamera`, no OpenCV rebuild; recommended first try) vs OpenCV
+`VideoCapture` (requires rebuilding OpenCV with the `videoio` module).
+M5b-style wiring (source → preprocessor → recognizer → grading) is proven
+in tests/capture/test_file_import.cpp and can be reused directly.
+
+Note: during M5a the subagent models (implementer `deepseek-v4.1-flash-
+flex-50`, reviewer `kimi-k3.1-pro-flex`) became unavailable (provider
+outage) — implementation and review were done by the main agent. Re-test
+subagent availability before relying on delegation.
 
 ## 4. Changes made (per milestone, all committed)
 
