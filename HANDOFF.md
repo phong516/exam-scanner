@@ -123,8 +123,16 @@ and BGR color frames end to end.
    DOCX answer-key parsing; template authoring UX (may be superseded by
    M8's layout reconstruction); rescan workflow (§8); calibration UI
    (§11); fake-source pipeline tests.
+5. **CI/CD (2026-12-28)**: `.github/workflows/ci.yml` mirrors the
+   verified MinGW toolchain on GitHub Actions — Qt 6.8.3 + Qt MinGW
+   13.1.0, SHA-pinned deps assembled by
+   `scripts/ci/setup-windows-ci-deps.ps1` (OpenCV 4.14.0 static build,
+   ONNX Runtime 1.32.0, VietOCR ocr-v1 models) into a cached
+   `out/ci-deps`, the `windows-mingw-ci` preset with
+   warnings-as-errors, all 24 suites; `v*` tags publish the portable
+   bundle as a GitHub release. See docs/TESTING.md §5.
 
-## 6. Build and test status (verified 2026-12-28, with M8 E1–E2)
+## 6. Build and test status (verified 2026-12-28, with M8 E1–E4-synthetic)
 
 ```powershell
 $env:Path = "C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\CMake_64\bin;$env:Path"
@@ -143,6 +151,10 @@ recognition.exam_layout (21, model-free, M8 E3), recognition.exam_circles
 app.config (7), app.settings (4), exporter.csv (8), recognition.ocr (10,
 model-backed), recognition.detector (7, model-backed, M8 E1),
 recognition.page_ocr (5, model-backed, M8 E2 + E3/E4 end-to-end).
+GitHub Actions runs the same command set with the `windows-mingw-ci`
+preset (env vars CI_QT_PREFIX / CI_OPENCV_DIR / CI_ONNXRUNTIME_ROOT /
+CI_MODELS_ROOT; warnings are errors there) — the workflow and its
+dependency bootstrap are described in docs/TESTING.md §5.
 
 Launch: `out\build\windows-mingw\app\ExamScanner.exe` (Qt bin on PATH) —
 remembers config/camera/models from `settings.ini`. Portable bundle:

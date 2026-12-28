@@ -73,14 +73,37 @@ ctest --preset linux-debug
 ctest --test-dir out/build/<preset> -R core.version --output-on-failure
 ```
 
-## 5. Continuous integration (planned, not set up)
+## 5. Continuous integration (GitHub Actions)
 
-- GitHub Actions on `windows-latest`: configure + build + ctest with
-  the `windows-msvc` preset and vcpkg manifest, dependency cache on the
-  vcpkg binary cache. Added together with M2 (when the vcpkg manifest
-  lands) so the pipeline tests something meaningful.
-- Optional later: `ubuntu-latest` job running the dependency-free
-  `core`/`grading` suites to guard Linux portability of domain logic.
+`.github/workflows/ci.yml` runs on every push and pull request, plus manual
+dispatch. One job mirrors the verified local toolchain exactly — it is a
+rehearsal-confirmed pipeline, not an approximation:
+
+- **Toolchain**: `windows-latest`, Qt 6.8.3 (`win64_mingw`) with Qt's MinGW
+  13.1.0 tools, installed via `jurplel/install-qt-action` to `C:\Qt`.
+- **Dependencies**: `scripts/ci/setup-windows-ci-deps.ps1` downloads,
+  SHA-256-verifies and assembles everything under `out/ci-deps` (cached by
+  `actions/cache`): the official ONNX Runtime 1.32.0 win-x64 release, the
+  VietOCR `ocr-v1` models (det/encoder/decoder/json), and a static OpenCV
+  4.14.0 MinGW build (`core,imgproc,imgcodecs`; source pinned to the
+  4.14.0 tag + commit). Note `-DWITH_ADE=OFF`: with gapi excluded by
+  the build list, OpenCV still exports an `ade` target whose library it
+  never installs, and any consumer's `find_package(OpenCV)` then fails on
+  the dangling reference.
+- **Build/test**: the `windows-mingw-ci` CMake preset (dependency locations
+  come from `CI_QT_PREFIX`/`CI_OPENCV_DIR`/`CI_ONNXRUNTIME_ROOT`/
+  `CI_MODELS_ROOT` env vars instead of machine-local paths) with
+  `EXAM_SCANNER_WARNINGS_AS_ERRORS=ON`; then the full CTest suite,
+  including the model-backed suites — so all 24 suites run in CI.
+- **CD**: on `v*` tags and manual dispatch the job also builds the portable
+  bundle (`scripts/deploy-portable.ps1`, parameterized) and uploads it as an
+  artifact; tags additionally publish a GitHub release with the zipped
+  bundle.
+
+The pipeline was rehearsed locally end-to-end (bootstrap from scratch into a
+clean directory, configure/build/ctest with the CI preset) before the first
+CI run. Linux runners are deliberately not covered: the linux presets have
+never been verified (Windows-first platform strategy).
 
 ## 6. Current suite
 

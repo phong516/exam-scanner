@@ -23,6 +23,28 @@
             }
         },
         {
+            "name": "windows-mingw-ci",
+            "displayName": "Windows x64 (MinGW GCC, CI dependencies via CI_* env vars)",
+            "description": "Same toolchain as windows-mingw, but every dependency location is provided by environment variables (CI_QT_PREFIX, CI_OPENCV_DIR, CI_ONNXRUNTIME_ROOT, CI_MODELS_ROOT) so the preset works on GitHub Actions runners (scripts/ci/setup-windows-ci-deps.ps1 assembles the dependencies) and on any machine without machine-local paths. Warnings are errors in CI.",
+            "generator": "MinGW Makefiles",
+            "binaryDir": "${sourceDir}/out/build/windows-mingw-ci",
+            "installDir": "${sourceDir}/out/install/windows-mingw-ci",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            },
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_PREFIX_PATH": "$env{CI_QT_PREFIX};$env{CI_OPENCV_DIR}",
+                "OpenCV_DIR": "$env{CI_OPENCV_DIR}",
+                "OpenCV_STATIC": "ON",
+                "ONNXRuntime_ROOT": "$env{CI_ONNXRUNTIME_ROOT}",
+                "EXAM_SCANNER_VIETOCR_MODELS": "$env{CI_MODELS_ROOT}",
+                "EXAM_SCANNER_WARNINGS_AS_ERRORS": "ON"
+            }
+        },
+        {
             "name": "windows-msvc",
             "displayName": "Windows x64 (MSVC, Visual Studio 2022, vcpkg)",
             "description": "Multi-config Visual Studio generator. Dependencies are provided by vcpkg via VCPKG_ROOT. The vcpkg toolchain is a no-op until the project actually consumes third-party libraries.",
@@ -75,6 +97,10 @@
             "configurePreset": "windows-mingw"
         },
         {
+            "name": "windows-mingw-ci",
+            "configurePreset": "windows-mingw-ci"
+        },
+        {
             "name": "windows-msvc-debug",
             "displayName": "Build (Debug)",
             "configurePreset": "windows-msvc",
@@ -99,6 +125,12 @@
         {
             "name": "windows-mingw",
             "configurePreset": "windows-mingw",
+            "output": { "outputOnFailure": true },
+            "execution": { "stopOnFailure": false }
+        },
+        {
+            "name": "windows-mingw-ci",
+            "configurePreset": "windows-mingw-ci",
             "output": { "outputOnFailure": true },
             "execution": { "stopOnFailure": false }
         },
