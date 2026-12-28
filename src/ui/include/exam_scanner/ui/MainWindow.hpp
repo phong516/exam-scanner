@@ -9,6 +9,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include <optional>
+
 class QAction;
 class QLabel;
 class QLineEdit;
@@ -104,8 +106,11 @@ public slots:
     /// OCR mode: the pipeline read a new page's student info but is not
     /// confident enough (spec 4.2). Shows a modal dialog prefilled with
     /// the OCR guesses; the operator confirms or corrects the identity
-    /// (identityConfirmed) or cancels (identityCancelled, the sheet must
-    /// then be removed).
+    /// (identityConfirmed, tagged with `pageId`) or cancels
+    /// (identityCancelled, the sheet must then be removed). Only one
+    /// dialog exists at a time: a request arriving while a dialog is
+    /// open replaces the queued one, so requests always apply to the
+    /// page they were read from.
     void identityNeeded(int pageId, const QString& nameGuess, const QString& classGuess,
                         double confidence);
 
@@ -128,11 +133,12 @@ signals:
     /// Either student identity field changed.
     void studentIdentityChanged(const QString& name, const QString& className);
     /// The operator confirmed (possibly corrected) the identity the
-    /// pipeline was not confident about.
-    void identityConfirmed(const QString& name, const QString& className);
-    /// The operator cancelled the identity confirmation; the pipeline
-    /// drops the pending page (the sheet must be removed).
-    void identityCancelled();
+    /// pipeline was not confident about. `pageId` identifies the page
+    /// the dialog was opened for; the pipeline rejects stale ids.
+    void identityConfirmed(int pageId, const QString& name, const QString& className);
+    /// The operator cancelled the identity confirmation for `pageId`;
+    /// the pipeline drops that pending page (the sheet must be removed).
+    void identityCancelled(int pageId);
     /// "Tệp > Xuất kết quả" was triggered (placeholder until M7).
     void exportResultsRequested();
 
@@ -149,6 +155,17 @@ private:
     void updateScanCounter();
     /// Updates the camera menu actions from the camera state.
     void updateCameraActions();
+    /// Shows the identity confirmation dialog for `request`; called
+    /// with the queued request after the previous dialog closed.
+    void showIdentityDialog();
+
+    /// One queued identity-confirmation request.
+    struct IdentityRequest {
+        int pageId = 0;
+        QString name;
+        QString className;
+        double confidence = 0.0;
+    };
 
     PreviewWidget* preview_ = nullptr;
     QLabel* statusLabel_ = nullptr;
@@ -170,6 +187,11 @@ private:
     ScanStatus currentStatus_ = ScanStatus::Idle;
     /// Camera control state, independent of per-frame recognition status.
     ScanStatus cameraState_ = ScanStatus::Idle;
+    /// The identity dialog's request while it is shown.
+    IdentityRequest activeIdentityRequest_;
+    bool identityDialogActive_ = false;
+    /// A request that arrived while the dialog was open; shown next.
+    std::optional<IdentityRequest> queuedIdentityRequest_;
 };
 
 } // namespace exam_scanner::ui

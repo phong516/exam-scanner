@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -315,8 +316,10 @@ private:
         return true;
     }
 
-    /// Skips any JSON value (the fixed schema only has scalars in unknown
-    /// fields, but nested values are skipped too for robustness).
+    /// Skips any JSON value; the fixed schema only expects scalars under
+    /// unknown keys, but nested values are skipped too for robustness.
+    /// A malformed primitive (neither true/false/null nor a number) is
+    /// rejected rather than silently accepted.
     bool skipValue()
     {
         skipWhitespace();
@@ -350,15 +353,60 @@ private:
             return false;
         }
         const std::size_t start = pos_;
-        while (pos_ < text_.size()) {
-            const char current = text_[pos_];
-            if (current == ',' || current == '}' || current == ']' || current == ' '
-                || current == '\t' || current == '\n' || current == '\r') {
-                break;
-            }
+        if (matchLiteral("true") || matchLiteral("false") || matchLiteral("null")) {
+            return true;
+        }
+        // A number: optional sign, digits, optional fraction/exponent.
+        if (peek() == '-') {
             ++pos_;
         }
-        return pos_ > start;
+        const std::size_t digits = countDigits();
+        if (digits == 0) {
+            pos_ = start;
+            return false;
+        }
+        if (peek() == '.') {
+            ++pos_;
+            if (countDigits() == 0) {
+                pos_ = start;
+                return false;
+            }
+        }
+        if (peek() == 'e' || peek() == 'E') {
+            ++pos_;
+            if (peek() == '+' || peek() == '-') {
+                ++pos_;
+            }
+            if (countDigits() == 0) {
+                pos_ = start;
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// True when the input at the cursor is exactly `literal` (advancing
+    /// past it).
+    bool matchLiteral(const char* literal)
+    {
+        const std::size_t length = std::strlen(literal);
+        if (text_.size() - pos_ < length) {
+            return false;
+        }
+        if (text_.compare(pos_, length, literal) != 0) {
+            return false;
+        }
+        pos_ += length;
+        return true;
+    }
+
+    std::size_t countDigits() noexcept
+    {
+        const std::size_t start = pos_;
+        while (pos_ < text_.size() && text_[pos_] >= '0' && text_[pos_] <= '9') {
+            ++pos_;
+        }
+        return pos_ - start;
     }
 
     const std::string& text_;
@@ -497,7 +545,9 @@ OcrError makeError(OcrErrorCode code, std::string message)
 /// only a small fraction of the width. Resizing the whole width shrinks the
 /// glyphs to a few pixels and the model hallucinates trailing characters.
 /// Otsu segmentation + a small margin reproduces the tight crop without
-/// running a detector. Returns false when the image contains no ink at all.
+/// running a detector. Returns false when the image contains no ink at all,
+/// including uniform images (an all-black region would otherwise be marked
+/// entirely as ink by Otsu and decoded into garbage).
 bool cropToInk(const cv::Mat& lineImage, cv::Mat& cropped)
 {
     cv::Mat gray;
@@ -513,6 +563,13 @@ bool cropToInk(const cv::Mat& lineImage, cv::Mat& cropped)
         break;
     default:
         return false;
+    }
+
+    double minimum = 0.0;
+    double maximum = 0.0;
+    cv::minMaxLoc(gray, &minimum, &maximum);
+    if (minimum == maximum) {
+        return false; // uniform image: no ink structure
     }
 
     cv::Mat inkMask;

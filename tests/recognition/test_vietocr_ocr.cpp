@@ -15,6 +15,9 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 
@@ -124,6 +127,77 @@ EXAM_TEST_CASE(blankImageReturnsEmptyResult)
     EXPECT_TRUE(result.ok());
     EXPECT_TRUE(result.text.empty());
     EXPECT_TRUE(result.confidence == 0.0);
+}
+
+EXAM_TEST_CASE(uniformBlackImageReturnsEmptyResult)
+{
+    // Regression (review finding): an all-black image would be marked
+    // entirely as ink by Otsu and decoded into garbage; a uniform image
+    // has no ink structure at all and reports the blank result.
+    const VietOcrTextRecognizer* recognizer = validRecognizer();
+    if (recognizer == nullptr) {
+        return;
+    }
+
+    const cv::Mat black(80, 900, CV_8UC1, cv::Scalar(0));
+    const OcrTextResult result = recognizer->recognize(black);
+
+    EXPECT_TRUE(result.ok());
+    EXPECT_TRUE(result.text.empty());
+    EXPECT_TRUE(result.confidence == 0.0);
+}
+
+EXAM_TEST_CASE(malformedUnknownFieldValueIsRejected)
+{
+    // Regression (review finding): a malformed primitive under an
+    // unknown key must fail the configuration load instead of being
+    // silently accepted. The parser runs before the ONNX models load,
+    // so dummy model files are enough to reach it.
+    const std::string jsonPath = gModelDirectory + "/vietocr.json";
+    std::ifstream jsonFile(jsonPath, std::ios::binary);
+    EXPECT_TRUE(jsonFile.good());
+    if (!jsonFile.good()) {
+        return;
+    }
+    const std::string json((std::istreambuf_iterator<char>(jsonFile)),
+                           std::istreambuf_iterator<char>());
+    jsonFile.close();
+
+    const std::string marker = "}";
+    const auto position = json.rfind(marker);
+    EXPECT_TRUE(position != std::string::npos);
+    if (position == std::string::npos) {
+        return;
+    }
+    const std::string corrupted =
+        json.substr(0, position) + ", \"futureField\": garbage }";
+
+    const std::filesystem::path tempDir =
+        std::filesystem::path(gFixtureDirectory) / "tmp-broken-config";
+    std::error_code filesystemError;
+    std::filesystem::create_directories(tempDir, filesystemError);
+    EXPECT_TRUE(!filesystemError);
+    {
+        std::ofstream out(tempDir / "vietocr.json", std::ios::binary);
+        out << corrupted;
+    }
+    {
+        std::ofstream dummyEncoder(tempDir / "vietocr_encoder.onnx", std::ios::binary);
+        dummyEncoder << "dummy";
+    }
+    {
+        std::ofstream dummyDecoder(tempDir / "vietocr_decoder.onnx", std::ios::binary);
+        dummyDecoder << "dummy";
+    }
+
+    OcrError error;
+    const std::unique_ptr<VietOcrTextRecognizer> recognizer =
+        VietOcrTextRecognizer::open(tempDir.string(), error);
+    EXPECT_TRUE(recognizer == nullptr);
+    EXPECT_TRUE(error.code == OcrErrorCode::ModelLoadFailed);
+    EXPECT_TRUE(!error.message.empty());
+
+    std::filesystem::remove_all(tempDir, filesystemError);
 }
 
 EXAM_TEST_CASE(recognizesPrintedNameLine)

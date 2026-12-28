@@ -197,16 +197,21 @@ target_link_libraries(test_imaging_page_tracker
 add_test(NAME imaging.page_tracker COMMAND test_imaging_page_tracker)
 
 # ---------------------------------------------------------------------------
-# The OCR-backed suites (session.scan, recognition.ocr) link ONNX Runtime.
-# Windows resolves DLLs from the executable's own directory before
-# System32; some installations ship an older inbox onnxruntime.dll in
-# System32 (1.17.1 on the development machine) that would otherwise
-# shadow the PATH entries set below. Both suites copy the matching
-# runtime DLL next to their executables.
-set(EXAM_SCANNER_ONNXRUNTIME_DLL "${ONNXRuntime_ROOT}/bin/onnxruntime.dll")
-if(NOT EXISTS "${EXAM_SCANNER_ONNXRUNTIME_DLL}")
-    set(EXAM_SCANNER_ONNXRUNTIME_DLL "${ONNXRuntime_ROOT}/lib/onnxruntime.dll")
+# The OCR-backed suite (recognition.ocr, and session.identity below)
+# links ONNX Runtime. Windows resolves DLLs from the executable's own
+# directory before System32; some installations ship an older inbox
+# onnxruntime.dll in System32 (1.17.1 on the development machine) that
+# would otherwise shadow the PATH entries set below. On Windows both
+# suites copy the matching runtime DLL next to their executables.
+if(WIN32)
+    set(EXAM_SCANNER_ONNXRUNTIME_DLL "${ONNXRuntime_ROOT}/bin/onnxruntime.dll")
+    if(NOT EXISTS "${EXAM_SCANNER_ONNXRUNTIME_DLL}")
+        set(EXAM_SCANNER_ONNXRUNTIME_DLL "${ONNXRuntime_ROOT}/lib/onnxruntime.dll")
+    endif()
 endif()
+# The runtime library's directory, prepended to the test PATH. Harmless
+# where the directory does not exist.
+set(EXAM_SCANNER_ONNXRUNTIME_PATH "${ONNXRuntime_ROOT}/bin")
 
 # ---------------------------------------------------------------------------
 
@@ -218,27 +223,44 @@ target_link_libraries(test_session_scan
     PRIVATE
         exam_scanner_test_sheet_support
         exam_scanner::session
-        exam_scanner::recognition_ocr
-        opencv_imgcodecs
         exam_scanner::warnings
 )
 
-add_test(NAME session.scan COMMAND test_session_scan
-    "${EXAM_SCANNER_VIETOCR_MODELS}" "${CMAKE_SOURCE_DIR}/tests/fixtures/ocr")
+add_test(NAME session.scan COMMAND test_session_scan)
 
-set_tests_properties(session.scan PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:C:/Users/phong/exam-scanner-deps/onnxruntime/bin"
-)
+# The OCR identity flow needs the VietOCR models; registered only when
+# their directory is configured, so model-free configurations (other
+# presets, minimal CI images) keep a green suite list.
+if(EXAM_SCANNER_VIETOCR_MODELS)
+    add_executable(test_session_identity
+        session/test_session_identity.cpp
+    )
 
-# The session suite links the OCR recognizer, so it needs the same
-# onnxruntime.dll copy next to the executable (the inbox System32 copy
-# would otherwise shadow it; see the recognition.ocr block below).
-add_custom_command(TARGET test_session_scan POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${EXAM_SCANNER_ONNXRUNTIME_DLL}"
-        "$<TARGET_FILE_DIR:test_session_scan>"
-    COMMENT "Copying onnxruntime.dll next to test_session_scan"
-)
+    target_link_libraries(test_session_identity
+        PRIVATE
+            exam_scanner_test_sheet_support
+            exam_scanner::session
+            exam_scanner::recognition_ocr
+            opencv_imgcodecs
+            exam_scanner::warnings
+    )
+
+    add_test(NAME session.identity COMMAND test_session_identity
+        "${EXAM_SCANNER_VIETOCR_MODELS}" "${CMAKE_SOURCE_DIR}/tests/fixtures/ocr")
+
+    set_tests_properties(session.identity PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${EXAM_SCANNER_ONNXRUNTIME_PATH}"
+    )
+
+    if(WIN32)
+        add_custom_command(TARGET test_session_identity POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${EXAM_SCANNER_ONNXRUNTIME_DLL}"
+                "$<TARGET_FILE_DIR:test_session_identity>"
+            COMMENT "Copying onnxruntime.dll next to test_session_identity"
+        )
+    endif()
+endif()
 
 # ---------------------------------------------------------------------------
 
@@ -346,36 +368,41 @@ set_tests_properties(app.config PROPERTIES
 
 # ---------------------------------------------------------------------------
 
-# VietOCR text-line recognizer (M6). Model-dependent: CTest passes the model
-# directory (argv[1]) and the checked-in OCR fixture directory (argv[2]).
-# ONNX Runtime's bin directory supplies onnxruntime.dll at run time.
+# VietOCR text-line recognizer (M6). Model-dependent: registered only
+# when the model directory is configured (windows-mingw sets it; other
+# presets can add it). CTest passes the model directory (argv[1]) and
+# the checked-in OCR fixture directory (argv[2]).
 find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
 
-add_executable(test_recognition_ocr
-    recognition/test_vietocr_ocr.cpp
-)
+if(EXAM_SCANNER_VIETOCR_MODELS)
+    add_executable(test_recognition_ocr
+        recognition/test_vietocr_ocr.cpp
+    )
 
-target_link_libraries(test_recognition_ocr
-    PRIVATE
-        exam_scanner::recognition_ocr
-        opencv_imgcodecs
-        exam_scanner::warnings
-)
+    target_link_libraries(test_recognition_ocr
+        PRIVATE
+            exam_scanner::recognition_ocr
+            opencv_imgcodecs
+            exam_scanner::warnings
+    )
 
-target_include_directories(test_recognition_ocr
-    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
-)
+    target_include_directories(test_recognition_ocr
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
+    )
 
-add_test(NAME recognition.ocr COMMAND test_recognition_ocr
-    "${EXAM_SCANNER_VIETOCR_MODELS}" "${CMAKE_SOURCE_DIR}/tests/fixtures/ocr")
+    add_test(NAME recognition.ocr COMMAND test_recognition_ocr
+        "${EXAM_SCANNER_VIETOCR_MODELS}" "${CMAKE_SOURCE_DIR}/tests/fixtures/ocr")
 
-set_tests_properties(recognition.ocr PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:C:/Users/phong/exam-scanner-deps/onnxruntime/bin"
-)
+    set_tests_properties(recognition.ocr PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${EXAM_SCANNER_ONNXRUNTIME_PATH}"
+    )
 
-add_custom_command(TARGET test_recognition_ocr POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${EXAM_SCANNER_ONNXRUNTIME_DLL}"
-        "$<TARGET_FILE_DIR:test_recognition_ocr>"
-    COMMENT "Copying onnxruntime.dll next to test_recognition_ocr"
-)
+    if(WIN32)
+        add_custom_command(TARGET test_recognition_ocr POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${EXAM_SCANNER_ONNXRUNTIME_DLL}"
+                "$<TARGET_FILE_DIR:test_recognition_ocr>"
+            COMMENT "Copying onnxruntime.dll next to test_recognition_ocr"
+        )
+    endif()
+endif()

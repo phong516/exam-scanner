@@ -70,10 +70,11 @@ private slots:
     /// cannot land in the new session.
     void onSessionReset(const QString& examCode, int questionCount);
     /// The operator confirmed (or corrected) the identity the OCR was
-    /// not confident about.
-    void onIdentityConfirmed(const QString& name, const QString& className);
-    /// The operator cancelled the identity confirmation.
-    void onIdentityCancelled();
+    /// not confident about; `pageId` identifies the page the dialog
+    /// was opened for (stale ids are rejected by the pipeline).
+    void onIdentityConfirmed(int pageId, const QString& name, const QString& className);
+    /// The operator cancelled the identity confirmation for `pageId`.
+    void onIdentityCancelled(int pageId);
     /// The VietOCR models could not be loaded; identity entry stays
     /// manual (the fields are always visible).
     void onOcrUnavailable(const QString& message);

@@ -225,12 +225,28 @@ ScanOutcome ScanSession::processFrame(const cv::Mat& rawFrame)
     return outcome;
 }
 
-ScanOutcome ScanSession::confirmIdentity(const StudentIdentity& identity)
+ScanOutcome ScanSession::confirmIdentity(const StudentIdentity& identity, int expectedPageId)
 {
     ScanOutcome outcome;
     if (!hasPending_) {
         outcome.kind = ScanOutcome::Kind::NoPendingPage;
         outcome.message = "no page is waiting for identity confirmation";
+        return outcome;
+    }
+    if (pendingPageId_ != expectedPageId) {
+        // A stale confirmation must never grade the replacement page
+        // under the old sheet's identity.
+        outcome.kind = ScanOutcome::Kind::NoPendingPage;
+        outcome.message = "the confirmation is stale: a different page is pending";
+        return outcome;
+    }
+    if (identity.name.empty() || identity.className.empty()) {
+        // An empty identity would archive an unidentified student; the
+        // page stays available for correction.
+        outcome.kind = ScanOutcome::Kind::IdentityNeeded;
+        outcome.pageId = pendingPageId_;
+        outcome.identityGuess = identity;
+        outcome.message = "identity must not be empty";
         return outcome;
     }
 
@@ -242,12 +258,13 @@ ScanOutcome ScanSession::confirmIdentity(const StudentIdentity& identity)
     return outcome;
 }
 
-ScanOutcome ScanSession::dropPendingPage()
+ScanOutcome ScanSession::dropPendingPage(int expectedPageId)
 {
     ScanOutcome outcome;
-    if (!hasPending_) {
+    if (!hasPending_ || pendingPageId_ != expectedPageId) {
         outcome.kind = ScanOutcome::Kind::NoPendingPage;
-        outcome.message = "no page is waiting for identity confirmation";
+        outcome.message = !hasPending_ ? "no page is waiting for identity confirmation"
+                                       : "the cancellation is stale: a different page is pending";
         return outcome;
     }
     outcome.kind = ScanOutcome::Kind::PageInProgress;

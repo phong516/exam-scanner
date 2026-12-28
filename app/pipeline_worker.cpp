@@ -118,25 +118,32 @@ void PipelineWorker::initOcr()
     }
 }
 
-void PipelineWorker::confirmIdentity(const QString& name, const QString& className)
+void PipelineWorker::confirmIdentity(int expectedPageId, const QString& name,
+                                     const QString& className)
 {
     if (stopping_.load() || !session_) {
         return;
     }
     session::StudentIdentity identity{name.toStdString(), className.toStdString()};
-    const session::ScanOutcome outcome = session_->confirmIdentity(identity);
+    const session::ScanOutcome outcome =
+        session_->confirmIdentity(identity, expectedPageId);
+    if (outcome.kind == session::ScanOutcome::Kind::NoPendingPage) {
+        // A stale or empty confirmation: nothing to show; the dialog for
+        // the page that IS pending is on its way (or already shown).
+        return;
+    }
     emit statusReady(statusFor(outcome.kind));
     if (outcome.kind == session::ScanOutcome::Kind::StudentCompleted) {
         emit studentReady(outcome.student);
     }
 }
 
-void PipelineWorker::dropPendingPage()
+void PipelineWorker::dropPendingPage(int expectedPageId)
 {
     if (stopping_.load() || !session_) {
         return;
     }
-    session_->dropPendingPage();
+    session_->dropPendingPage(expectedPageId);
 }
 
 void PipelineWorker::applyConfig()

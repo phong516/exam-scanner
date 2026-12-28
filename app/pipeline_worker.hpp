@@ -112,12 +112,15 @@ public slots:
     void initOcr();
 
     /// OCR mode: grades the pending page with the operator-confirmed
-    /// identity.
-    void confirmIdentity(const QString& name, const QString& className);
+    /// identity. `expectedPageId` comes from the IdentityNeeded outcome;
+    /// a stale confirmation (a different page became pending) is
+    /// rejected by the session without touching it.
+    void confirmIdentity(int expectedPageId, const QString& name, const QString& className);
 
     /// OCR mode: drops the pending page (the operator cancelled the
-    /// confirmation and will remove the sheet).
-    void dropPendingPage();
+    /// confirmation and will remove the sheet). `expectedPageId` guards
+    /// against stale cancellations the same way.
+    void dropPendingPage(int expectedPageId);
 
 signals:
     /// Latest preview frame (RGB) with the four paper corners normalized

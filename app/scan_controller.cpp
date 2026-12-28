@@ -267,18 +267,21 @@ void ScanController::onSessionReset(const QString& examCode, int questionCount)
     window_->sessionReset();
 }
 
-void ScanController::onIdentityConfirmed(const QString& name, const QString& className)
+void ScanController::onIdentityConfirmed(int pageId, const QString& name,
+                                         const QString& className)
 {
     if (worker_ != nullptr) {
         QMetaObject::invokeMethod(worker_, "confirmIdentity", Qt::QueuedConnection,
-                                  Q_ARG(QString, name), Q_ARG(QString, className));
+                                  Q_ARG(int, pageId), Q_ARG(QString, name),
+                                  Q_ARG(QString, className));
     }
 }
 
-void ScanController::onIdentityCancelled()
+void ScanController::onIdentityCancelled(int pageId)
 {
     if (worker_ != nullptr) {
-        QMetaObject::invokeMethod(worker_, "dropPendingPage", Qt::QueuedConnection);
+        QMetaObject::invokeMethod(worker_, "dropPendingPage", Qt::QueuedConnection,
+                                  Q_ARG(int, pageId));
     }
 }
 

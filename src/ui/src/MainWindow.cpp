@@ -436,7 +436,23 @@ void MainWindow::setCameraDevices(const QStringList& descriptions, const QString
 void MainWindow::identityNeeded(int pageId, const QString& nameGuess,
                                 const QString& classGuess, double confidence)
 {
-    Q_UNUSED(pageId);
+    if (identityDialogActive_) {
+        // A dialog is already open: the newest page wins (the older
+        // pending page has been replaced anyway); it is shown once the
+        // operator finishes with the current dialog.
+        queuedIdentityRequest_ = IdentityRequest{pageId, nameGuess, classGuess,
+                                                 confidence};
+        return;
+    }
+    activeIdentityRequest_ = IdentityRequest{pageId, nameGuess, classGuess, confidence};
+    showIdentityDialog();
+}
+
+void MainWindow::showIdentityDialog()
+{
+    const IdentityRequest request = activeIdentityRequest_;
+    identityDialogActive_ = true;
+
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Xác nhận thông tin học sinh"));
     auto* layout = new QVBoxLayout(&dialog);
@@ -444,31 +460,52 @@ void MainWindow::identityNeeded(int pageId, const QString& nameGuess,
     auto* hint = new QLabel(
         tr("Không đọc được thông tin học sinh đủ tin cậy (độ tin cậy: %1%).\n"
            "Vui lòng kiểm tra và sửa thông tin trên tờ bài.")
-            .arg(std::lround(confidence * 100.0)),
+            .arg(std::lround(request.confidence * 100.0)),
         &dialog);
     layout->addWidget(hint);
 
-    auto* nameEdit = new QLineEdit(nameGuess, &dialog);
+    auto* nameEdit = new QLineEdit(request.name, &dialog);
     nameEdit->setPlaceholderText(tr("Tên học sinh"));
     layout->addWidget(nameEdit);
 
-    auto* classEdit = new QLineEdit(classGuess, &dialog);
+    auto* classEdit = new QLineEdit(request.className, &dialog);
     classEdit->setPlaceholderText(tr("Lớp"));
     layout->addWidget(classEdit);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
                                          &dialog);
-    buttons->button(QDialogButtonBox::Ok)->setText(tr("Xác nhận"));
+    auto* confirmButton = buttons->button(QDialogButtonBox::Ok);
+    confirmButton->setText(tr("Xác nhận"));
     buttons->button(QDialogButtonBox::Cancel)->setText(tr("Hủy"));
     layout->addWidget(buttons);
+
+    // An empty identity would archive an unidentified student; the
+    // session rejects it too, but the dialog prevents it up front.
+    auto validate = [nameEdit, classEdit, confirmButton](const QString&) {
+        confirmButton->setEnabled(!nameEdit->text().trimmed().isEmpty()
+                                  && !classEdit->text().trimmed().isEmpty());
+    };
+    validate(QString());
+    connect(nameEdit, &QLineEdit::textChanged, &dialog, validate);
+    connect(classEdit, &QLineEdit::textChanged, &dialog, validate);
+
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
 
+    const int pageId = request.pageId;
     if (dialog.exec() == QDialog::Accepted) {
-        emit identityConfirmed(nameEdit->text().trimmed(), classEdit->text().trimmed());
+        emit identityConfirmed(pageId, nameEdit->text().trimmed(),
+                               classEdit->text().trimmed());
     } else {
         // The operator aborts this sheet; it must be removed from view.
-        emit identityCancelled();
+        emit identityCancelled(pageId);
+    }
+    identityDialogActive_ = false;
+
+    if (queuedIdentityRequest_) {
+        activeIdentityRequest_ = *queuedIdentityRequest_;
+        queuedIdentityRequest_.reset();
+        showIdentityDialog();
     }
 }
 

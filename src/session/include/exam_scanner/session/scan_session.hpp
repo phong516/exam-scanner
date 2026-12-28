@@ -147,14 +147,19 @@ public:
 
     /// OCR mode: grades the page waiting for the operator with the
     /// confirmed (possibly corrected) identity and completes the student.
-    /// Returns NoPendingPage when nothing is pending. The pending page is
-    /// released afterwards either way.
-    ScanOutcome confirmIdentity(const StudentIdentity& identity);
+    /// `expectedPageId` must be the pageId from the IdentityNeeded
+    /// outcome: a stale request (a different page became pending in the
+    /// meantime, e.g. the operator swapped sheets behind the dialog) is
+    /// rejected with NoPendingPage without touching the pending page.
+    /// An identity with an empty name or class is rejected with
+    /// IdentityNeeded and the page stays available for correction.
+    ScanOutcome confirmIdentity(const StudentIdentity& identity, int expectedPageId);
 
     /// OCR mode: drops the page waiting for the operator (the operator
-    /// cancels the dialog or removes the sheet). Returns NoPendingPage
-    /// when nothing is pending.
-    ScanOutcome dropPendingPage();
+    /// cancels the dialog or removes the sheet). `expectedPageId` guards
+    /// against stale cancellations the same way. Returns NoPendingPage
+    /// when nothing (or nothing matching) is pending.
+    ScanOutcome dropPendingPage(int expectedPageId);
 
     /// Number of students completed so far in this session.
     int completedCount() const noexcept { return completed_; }

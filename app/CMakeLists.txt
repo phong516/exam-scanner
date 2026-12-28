@@ -59,10 +59,14 @@ target_link_libraries(ExamScanner
 # Windows resolves DLLs from the executable's own directory before
 # System32, and the inbox System32 onnxruntime.dll would otherwise
 # shadow the matching runtime (the test suites do the same copy).
+# Windows-only: on other platforms the runtime is found via the normal
+# library search path and no copy exists.
 find_package(ONNXRuntime REQUIRED)
-add_custom_command(TARGET ExamScanner POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${ONNXRuntime_ROOT}/bin/onnxruntime.dll"
-        "$<TARGET_FILE_DIR:ExamScanner>"
-    COMMENT "Copying onnxruntime.dll next to ExamScanner"
-)
+if(WIN32)
+    add_custom_command(TARGET ExamScanner POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${ONNXRuntime_ROOT}/bin/onnxruntime.dll"
+            "$<TARGET_FILE_DIR:ExamScanner>"
+        COMMENT "Copying onnxruntime.dll next to ExamScanner"
+    )
+endif()
