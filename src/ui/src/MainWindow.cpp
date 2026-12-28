@@ -158,6 +158,11 @@ void MainWindow::createMenus()
             [this] { emit cameraResumeRequested(); });
     resumeAction_->setEnabled(false);
 
+    stopAction_ = cameraMenu->addAction(tr("Dừng camera"));
+    connect(stopAction_, &QAction::triggered, this,
+            [this] { emit cameraStopRequested(); });
+    stopAction_->setEnabled(false);
+
     reconnectAction_ = cameraMenu->addAction(tr("Kết nối lại camera"));
     connect(reconnectAction_, &QAction::triggered, this,
             [this] { emit cameraReconnectRequested(); });
@@ -316,6 +321,9 @@ void MainWindow::updateCameraActions()
 {
     pauseAction_->setEnabled(cameraState_ == ScanStatus::Running);
     resumeAction_->setEnabled(cameraState_ == ScanStatus::Paused);
+    // A paused camera still holds the device, so stopping it must work too.
+    stopAction_->setEnabled(cameraState_ == ScanStatus::Running
+                            || cameraState_ == ScanStatus::Paused);
     reconnectAction_->setEnabled(cameraState_ == ScanStatus::CameraError);
 }
 

@@ -96,6 +96,11 @@ public slots:
     /// statusReady(Running) only when a source exists to resume.
     void resumeCamera();
 
+    /// Releases the camera device and emits statusReady(Idle). The
+    /// session and any pending page are kept, so the operator can stop
+    /// the camera mid-confirmation and reopen it later with openCamera().
+    void stopCamera();
+
     /// Closes the current camera handle and reopens the last selected
     /// device (PROJECT_SPEC.md §9). Emits statusReady(OpeningCamera)
     /// while reopening.

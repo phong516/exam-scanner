@@ -59,6 +59,7 @@ private slots:
     void onCameraSelectRequested(const QString& deviceId);
     void onCameraPauseRequested();
     void onCameraResumeRequested();
+    void onCameraStopRequested();
     void onCameraReconnectRequested();
     void onNewSessionRequested();
     void onExamConfigOpenRequested(const QString& filePath);

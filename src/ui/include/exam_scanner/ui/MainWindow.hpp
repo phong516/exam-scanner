@@ -132,6 +132,9 @@ signals:
     void cameraPauseRequested();
     /// "Camera > Tiếp tục" was triggered.
     void cameraResumeRequested();
+    /// "Camera > Dừng camera" was triggered: release the camera device
+    /// without ending the session.
+    void cameraStopRequested();
     /// "Camera > Kết nối lại camera" was triggered.
     void cameraReconnectRequested();
     /// "Tệp > Phiên làm việc mới" was confirmed by the operator. The
@@ -198,6 +201,7 @@ private:
 
     QAction* pauseAction_ = nullptr;
     QAction* resumeAction_ = nullptr;
+    QAction* stopAction_ = nullptr;
     QAction* reconnectAction_ = nullptr;
 
     /// Full results behind the results tree rows (same order and lifetime).

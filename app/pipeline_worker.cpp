@@ -282,6 +282,16 @@ void PipelineWorker::resumeCamera()
     schedulePump();
 }
 
+void PipelineWorker::stopCamera()
+{
+    if (stopping_.load()) {
+        return;
+    }
+    // Release the device but keep the session (and any pending page).
+    closeSource();
+    emit statusReady(static_cast<int>(ui::ScanStatus::Idle));
+}
+
 void PipelineWorker::reopenCamera()
 {
     if (stopping_.load()) {

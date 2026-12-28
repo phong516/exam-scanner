@@ -67,6 +67,8 @@ ScanController::ScanController(ui::MainWindow& window, AppSettings& settings,
             this, &ScanController::onCameraPauseRequested);
     connect(window_, &ui::MainWindow::cameraResumeRequested,
             this, &ScanController::onCameraResumeRequested);
+    connect(window_, &ui::MainWindow::cameraStopRequested,
+            this, &ScanController::onCameraStopRequested);
     connect(window_, &ui::MainWindow::cameraReconnectRequested,
             this, &ScanController::onCameraReconnectRequested);
     connect(window_, &ui::MainWindow::newSessionRequested,
@@ -255,6 +257,15 @@ void ScanController::onCameraResumeRequested()
 {
     if (worker_ != nullptr) {
         QMetaObject::invokeMethod(worker_, "resumeCamera", Qt::QueuedConnection);
+    }
+}
+
+void ScanController::onCameraStopRequested()
+{
+    // Releases the camera device; the worker reports Idle and keeps the
+    // session and any pending page for a later reopen.
+    if (worker_ != nullptr) {
+        QMetaObject::invokeMethod(worker_, "stopCamera", Qt::QueuedConnection);
     }
 }
 

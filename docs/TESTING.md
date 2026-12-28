@@ -109,6 +109,21 @@ ctest --test-dir out/build/<preset> -R core.version --output-on-failure
 
 ## 7. Manual checklist — live camera (M5c)
 
+Prerequisites: `configs/demo-12q-101-blank.png` (the print-ready blank
+answer sheet of the demo exam; `demo-12q-101-example.png` shows the
+perfect-score reference) printed on A4 at 100% / actual size, and the app
+built (or the portable bundle from `scripts/deploy-portable.ps1`, which
+includes the demo exam, the OCR models and both sheets). The camera
+looks down at a desk; the paper is brighter than the surface, roughly
+upright, and does not touch the frame border.
+
+What the operator writes on the sheet: student name in the "Ho ten" box,
+class in the "Lop" box (the demo layout prints the labels inside the
+boxes — the OCR reads label + handwriting together, so the confirmation
+dialog may open even for clean handwriting; that is the documented
+demo-layout limitation), one filled pencil mark per question. The demo
+answer key is A, B, C, D cycling over the 12 questions.
+
 The camera suite cannot require hardware, so live delivery is verified by
 hand against this list on a machine with a webcam (needs
 `C:/Qt/6.8.3/mingw_64/bin` on `PATH` next to the app, or deployed Qt
