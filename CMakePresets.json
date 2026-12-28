@@ -17,7 +17,9 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
                 "CMAKE_PREFIX_PATH": "C:/Qt/6.8.3/mingw_64;C:/Users/phong/exam-scanner-deps/opencv",
-                "OpenCV_STATIC": "ON"
+                "OpenCV_STATIC": "ON",
+                "ONNXRuntime_ROOT": "C:/Users/phong/exam-scanner-deps/onnxruntime",
+                "EXAM_SCANNER_VIETOCR_MODELS": "C:/Users/phong/exam-scanner-deps/vietocr-onnx"
             }
         },
         {

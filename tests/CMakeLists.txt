@@ -314,3 +314,48 @@ add_test(NAME app.config COMMAND test_app_config "${EXAM_SCANNER_CONFIGS_DIR}/de
 set_tests_properties(app.config PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:C:/Qt/6.8.3/mingw_64/bin"
 )
+
+# ---------------------------------------------------------------------------
+
+# VietOCR text-line recognizer (M6). Model-dependent: CTest passes the model
+# directory (argv[1]) and the checked-in OCR fixture directory (argv[2]).
+# ONNX Runtime's bin directory supplies onnxruntime.dll at run time.
+find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
+
+add_executable(test_recognition_ocr
+    recognition/test_vietocr_ocr.cpp
+)
+
+target_link_libraries(test_recognition_ocr
+    PRIVATE
+        exam_scanner::recognition_ocr
+        opencv_imgcodecs
+        exam_scanner::warnings
+)
+
+target_include_directories(test_recognition_ocr
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
+)
+
+add_test(NAME recognition.ocr COMMAND test_recognition_ocr
+    "${EXAM_SCANNER_VIETOCR_MODELS}" "${CMAKE_SOURCE_DIR}/tests/fixtures/ocr")
+
+set_tests_properties(recognition.ocr PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:C:/Users/phong/exam-scanner-deps/onnxruntime/bin"
+)
+
+# Windows resolves DLLs from the executable's own directory before System32;
+# some installations ship an older inbox onnxruntime.dll in System32 (1.17.1
+# on the development machine) that would otherwise shadow the PATH entry
+# above. Copy the matching runtime DLL next to the test executable.
+set(EXAM_SCANNER_ONNXRUNTIME_DLL "${ONNXRuntime_ROOT}/bin/onnxruntime.dll")
+if(NOT EXISTS "${EXAM_SCANNER_ONNXRUNTIME_DLL}")
+    set(EXAM_SCANNER_ONNXRUNTIME_DLL "${ONNXRuntime_ROOT}/lib/onnxruntime.dll")
+endif()
+
+add_custom_command(TARGET test_recognition_ocr POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${EXAM_SCANNER_ONNXRUNTIME_DLL}"
+        "$<TARGET_FILE_DIR:test_recognition_ocr>"
+    COMMENT "Copying onnxruntime.dll next to test_recognition_ocr"
+)

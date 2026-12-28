@@ -59,3 +59,35 @@ documented preprocessing/decoding exactly:
   `vgg_seq2seq` trained mostly on printed/synth text — handwriting accuracy
   on student names must be validated with a labeled test set before trusting
   it (spec §4.2 already requires manual confirmation on uncertain identity).
+
+## Acquisition record (2026-12-28, user-approved)
+
+Installed locally under `C:/Users/phong/exam-scanner-deps`; nothing
+system-wide:
+
+- **ONNX Runtime 1.32.0** (Windows x64, CPU EP),
+  `exam-scanner-deps/onnxruntime/{include, lib/onnxruntime.lib,
+  bin/onnxruntime.dll}`; the release zip's SHA-256
+  `aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127`
+  matches the checksum Microsoft publishes on the v1.32.0 release page.
+  The preset sets `ONNXRuntime_ROOT` to this directory for the existing
+  `cmake/FindONNXRuntime.cmake`.
+- **VietOCR models** (github.com/duchoa1297/vietocr-onnx, release tag
+  `ocr-v1`, Apache-2.0), `exam-scanner-deps/vietocr-onnx/`. Verified
+  against the SHA-256s published in that repo's README:
+  - `vietocr_encoder.onnx`
+    `7375c11ad23d52547a344ec5f53adf89db8302f035ceb3f1e67cff2c04069ae7`
+  - `vietocr_decoder.onnx`
+    `73b92cd370563952b345703ecdce84d8374a9f0a7018afee062170efe04f21f5`
+  - `det.onnx`
+    `090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f`
+  - `vietocr.json` is not pinned upstream; our copy hashes to
+    `518345b7672fd36e534fb8ffcf6f6599c687793541259170834789fe2f7dd6e6`
+    (also recorded in `SHA256SUMS.txt` next to the models).
+
+Offline test fixtures: `tests/fixtures/ocr/*.png` (rendered with .NET
+text layout, since OpenCV's Hershey fonts cannot draw Vietnamese
+diacritics) — ASCII and diacritic variants of a name line and a class
+line. Real-handwriting accuracy remains unmeasurable offline; the
+fixtures verify the pipeline (preprocessing, tensors, decode, vocab
+mapping), not handwriting robustness.
