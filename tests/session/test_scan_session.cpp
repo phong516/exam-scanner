@@ -16,6 +16,7 @@
 #include <vector>
 
 using exam_scanner::core::AnswerKeyEntry;
+using exam_scanner::session::PaperCorner;
 using exam_scanner::session::ScanOutcome;
 using exam_scanner::session::ScanSession;
 using exam_scanner::test::MarkGrid;
@@ -138,6 +139,13 @@ EXAM_TEST_CASE(fullWorkflowCompletesStudentsAndSkipsDuplicates)
         EXPECT_EQ(outcome.student.unansweredCount(), kQuestions / 3);
         EXPECT_EQ(outcome.student.uncertainCount(), 0);
     }
+    // The paper corners are reported for the UI's border overlay, inside
+    // the frame's bounds.
+    EXPECT_TRUE(outcome.paperCorners[0].x > 0.0f);
+    for (const PaperCorner& corner : outcome.paperCorners) {
+        EXPECT_TRUE(corner.x >= 0.0f && corner.x <= 1500.0f);
+        EXPECT_TRUE(corner.y >= 0.0f && corner.y <= 2000.0f);
+    }
     EXPECT_EQ(session.completedCount(), 1);
 
     // The same sheet presented again: a duplicate, not a second student.
@@ -164,6 +172,11 @@ EXAM_TEST_CASE(framesWithoutPaperArePreprocessFailures)
     const ScanOutcome outcome = session.processFrame(desk, "x", "y");
     EXPECT_TRUE(outcome.kind == ScanOutcome::Kind::PreprocessFailed);
     EXPECT_TRUE(!outcome.message.empty());
+    // No paper detected: no corners are reported.
+    for (const PaperCorner& corner : outcome.paperCorners) {
+        EXPECT_TRUE(corner.x == 0.0f);
+        EXPECT_TRUE(corner.y == 0.0f);
+    }
     EXPECT_EQ(session.completedCount(), 0);
 }
 

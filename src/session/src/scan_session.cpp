@@ -83,6 +83,10 @@ ScanOutcome ScanSession::processFrame(const cv::Mat& rawFrame,
         outcome.message = preprocessed.error.message;
         return outcome;
     }
+    for (std::size_t i = 0; i < preprocessed.corners.size(); ++i) {
+        outcome.paperCorners[i] = PaperCorner{
+            preprocessed.corners[i].x, preprocessed.corners[i].y};
+    }
 
     const imaging::PageConsideration consideration = tracker_.consider(preprocessed.deskewed);
     outcome.pageId = consideration.pageId;

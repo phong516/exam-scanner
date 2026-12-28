@@ -9,9 +9,17 @@
 
 #include <opencv2/core.hpp>
 
+#include <array>
 #include <string>
 
 namespace exam_scanner::session {
+
+/// One detected page corner of the raw frame, in frame pixel coordinates.
+/// Plain floats (no OpenCV types) so the UI layer can consume it.
+struct PaperCorner {
+    float x = 0.0f;
+    float y = 0.0f;
+};
 
 /// Outcome of feeding one camera/import frame into the session.
 struct ScanOutcome {
@@ -37,6 +45,11 @@ struct ScanOutcome {
     core::StudentResult student;
     /// Page id assigned by the tracker; 0 when no page was involved.
     int pageId = 0;
+    /// Detected page corners in the raw frame, clockwise TL, TR, BR, BL
+    /// (the preprocessor's ordering); valid only when paper was detected
+    /// (zeroed for PreprocessFailed). Intended for drawing the paper
+    /// border in the UI (spec 4.3).
+    std::array<PaperCorner, 4> paperCorners{};
     /// English diagnostic for the failure kinds.
     std::string message;
 };
