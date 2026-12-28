@@ -309,3 +309,4 @@ reserved for programming errors (broken invariants).
 | M5 | Capture: file import first, then camera       | `capture` |
 | M6 | ONNX model inference (student ID OCR)        | `recognition` |
 | M7 | Persistence + CSV export                     | `storage`, `export` |
+| M8 | Exam-paper scanning: students circle answers on the real exam; full-page OCR | `recognition`, `session` |

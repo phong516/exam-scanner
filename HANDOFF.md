@@ -1,127 +1,117 @@
 # HANDOFF — Exam Scanner (Offline bài thi trắc nghiệm)
 
-Prepared 2026-12-28, after M7. Factual snapshot of the repository at HEAD
-(the M7 commits). Persistent project rules live in `AGENTS.md`; the
-requirements contract is `PROJECT_SPEC.md`.
+Prepared 2026-12-28 for handoff. Factual snapshot of the repository at
+HEAD `40aedf3` plus the agreed M8 direction. Persistent project rules
+live in `AGENTS.md` (delegation policy); the requirements contract is
+`PROJECT_SPEC.md`.
 
 ## 1. Project overview
 
-Windows-first desktop app that scans multiple-choice answer sheets with a
-fixed camera, recognizes marks, reads student identity by OCR, grades
+Windows-first desktop app that scans multiple-choice answer sheets with
+a fixed camera, recognizes marks, reads student identity by OCR, grades
 against an answer key, exports results to CSV, and remembers its
 configuration. Fully offline. All user-facing text is Vietnamese;
-code/docs are English. Targets Windows 11 (first-class) and Ubuntu 26.04
-(must remain possible). C++17, Qt 6 Widgets, CMake ≥ 3.22, OpenCV (image
-processing), ONNX Runtime (OCR only).
+code/docs are English. C++17, Qt 6 Widgets, CMake ≥ 3.22, OpenCV (image
+processing), ONNX Runtime (OCR).
 
 Layered architecture (docs/ARCHITECTURE.md §4): `core` ← `grading` ←
 `imaging` ← `recognition` (geometry + VietOCR OCR) ← `session` (headless
 workflow) ← `ui` (Qt Widgets + core types only) / `app` (composition
-root; also hosts the config loader, preferences and CSV export wiring).
-Hard rules: no Qt/OpenCV/ONNX includes in core/grading; `cv::Mat` never
-crosses into core/grading/ui; expected failures are value error-structs,
-never exceptions across module boundaries; **no databases (spec §2
-forbids them — see §4.3)**.
+root; hosts the config loader, preferences and export wiring) ←
+`exporter` (CSV). Hard rules: no Qt/OpenCV/ONNX in core/grading;
+`cv::Mat` never crosses into core/grading/ui; expected failures are
+value error-structs; **no databases (spec §2 forbids them)**.
 
-## 2. Implementation status — the roadmap is COMPLETE
+## 2. Implementation status
 
 | ID | Milestone | Status |
 |----|-----------|--------|
 | M1–M4 | Foundation, Qt shell, domain+grading, imaging+recognition | ✅ Done, verified, reviewed |
-| M5 | Capture (file + camera) + scanning workflow + UI wiring | ✅ Done, reviewed, remediated; hardware pass pending |
-| M6 | OCR student identity (VietOCR + ONNX Runtime) | ✅ Done, reviewed, remediated; threshold provisional pending real handwriting |
-| M7 | Export (CSV) + storage (INI preferences) | ✅ Done, reviewed, remediated; **rescoped from SQLite to QSettings because the spec forbids databases (§4.3)** |
+| M5 | Capture (file + camera) + scanning workflow + UI wiring | ✅ Done, reviewed, remediated |
+| M6 | OCR student identity (VietOCR + ONNX Runtime) | ✅ Done, reviewed, remediated |
+| M7 | Export (CSV) + storage (INI preferences) — rescoped from SQLite (spec forbids databases) | ✅ Done, reviewed, remediated |
+| M8 | **Exam-paper scanning: students circle answers on the real exam paper; full-page OCR** | 📐 Designed, not started — see §5 and docs/EXAM-PAPER-SCANNING.md |
 
-Remaining work is the "along the way" list, none of it blocking:
-DOCX answer-key parsing (spec §3.1/§3.3, ZIP + QXmlStreamReader), template
-authoring UX (§3.2 — never guess coordinates; keep printed labels outside
-writable boxes), rescan workflow (§8), calibration UI (§11), per-frame
-pipeline tests with an injected fake `ISheetImageSource`, full
-error-code→Vietnamese mapping tables (export paths already map; config
-dialogs still append the English diagnostic as detail). Also pending:
-the manual live-camera checklist on hardware (docs/TESTING.md §7) and a
-real-handwriting measurement of the 0.75 OCR threshold.
+**The product pivot (confirmed by the user on 2026-12-28):** M1–M7 built
+a standardized bubble-sheet scanner. The user's school does NOT use
+bubble sheets — students receive the ordinary exam question paper and
+**circle the option letter with a pen** (blue, possibly purple), writing
+name and class by hand at the top of page 1. M8 makes the app understand
+such papers via full-page OCR ("we need to OCR the whole page"). The
+bubble mode stays as-is; exam-paper mode is added alongside it.
 
-## 3. M7 in detail (commits since the M6 docs update)
+## 3. M8 — the user-confirmed facts (do not re-ask)
 
-1. `25f0cca` `exporter` module — stdlib-only CSV writer (RFC 4180, UTF-8
-   BOM, CRLF, spec §7.4 headers/wording), byte-exact suite.
-2. `33d55f5` UI/app wiring — `Xuất kết quả` save dialog, results-tree
-   context menu `Xuất chi tiết học sinh`, controller writes + Vietnamese
-   feedback.
-3. `96b55ec` review remediation (all 7 Kimi findings): Windows-safe
-   Unicode destination paths (`std::filesystem::path` end to end),
-   five-column detail schema (`Trạng thái` + `Kết quả` separate, per
-   spec §7.4), detail export snapshots the clicked student BEFORE any
-   nested event loop, `WriteFailed` code, Vietnamese-only dialogs
-   (English → qWarning), transient status messages, status-first
-   wording, embedded-newline/empty-answers/Unicode-path regressions.
-4. `f37db26` architecture correction: **storage has no database** — the
-   spec forbids it; the old SQLite plan is withdrawn (ARCHITECTURE §4.7).
-5. `616b522` `AppSettings` — INI-backed QSettings next to the exe:
-   remembered camera (auto-reconnect at launch for the fixed-camera
-   station), OCR models directory, last exam-config path; suite
-   `app.settings`; two-launch smoke verified.
+1. Students circle **just the letter** ("A."), hand-drawn — often larger
+   and wobblier than the letter.
+2. **Pens: blue, possibly purple/violet.** Color camera → student ink
+   separates from black print by channel spread (max−min); this is the
+   primary detection lever.
+3. Name + class handwritten at the top of **page 1 only** ("Họ và tên:"
+   line printed on the paper). Pages 2+ are continuation pages: same
+   question/option formatting, no header block. 3-page exams normal.
+4. Answer key arrives as **CSV, Excel or Word** — v1 CSV + typed dialog;
+   XLSX/DOCX with the later DOCX parser (shared ZIP+XML work).
+5. The app must work on exams printed **normally** (not printed through
+   the app). App-printed mode is a possible later enhancement only.
+6. Sample exam: `samples/de-thi-hoa-10-hk1-2022-2023.md` (Grade-10
+   Chemistry, THPT Võ Nguyên Giáp, mã đề 301, 3 pages; the file contains
+   the header + Câu 1–8; the full question count is unconfirmed —
+   likely ~20 TN at 0.25đ). **Ask the user for the complete file and,
+   for E4 calibration, photographs of real filled-in pages under the
+   camera.**
 
-Division of labor note (per the updated AGENTS.md policy): M7a wiring,
-the M7a remediation and M7b were all delegated to the implementer with
-explicit scope/acceptance criteria; the coordinator (me) kept the spec
-reading, the detail-CSV schema decision, the architecture correction, one
-two-line correctness fix (the pre-event-loop snapshot, where the
-remediation's placement reintroduced a refill race), and all verification
-(build, full ctest, diff reads, smoke tests). Subagent reports were never
-treated as proof — every claim above was re-verified locally.
+The full design (architecture, build order E1–E8, risk ranking) is in
+`docs/EXAM-PAPER-SCANNING.md`. Key existing assets: `det.onnx` (text-line
+detection, downloaded + SHA-256-verified, currently unused), the proven
+`VietOcrTextRecognizer`, ring-detection geometry from the M4 classifier,
+and BGR color frames end to end.
 
 ## 4. Facts the next agent must know
 
-1. **No databases, ever.** PROJECT_SPEC.md §2: "Do not introduce cloud
-   services, online APIs, databases, or generative AI into the
-   application." An early ARCHITECTURE revision planned SQLite; that plan
-   is withdrawn (`f37db26`). CSV export is the only data-out path; INI
-   preferences are the only persistence.
+1. **No databases, ever** (spec §2). CSV export is the only data-out;
+   INI preferences the only persistence.
 2. The identity confidence threshold **0.75 is measured** (clean ~0.83,
-   one-char misread 0.69, scribbles 0.17 through the full camera
-   pipeline) but provisional pending real handwriting; expose it as a
-   setting if field use demands.
-3. Acknowledged, page-id-guarded flows: `sessionReset` (config/new
-   session), `expectedPageId` (identity confirm/drop), snapshot-by-value
-   (detail export). Never clear, grade or export optimistically — a
-   queued event can land inside any nested event loop.
+   one-char misread 0.69, scribbles 0.17) but provisional pending real
+   handwriting.
+3. Acknowledged, page-id-guarded flows everywhere: `sessionReset`,
+   identity confirm/drop by `expectedPageId`, detail-export snapshots by
+   value BEFORE nested event loops. Never act optimistically.
 4. The tracker's metric/thresholds are measured (`page_tracker.hpp`);
-   the all-styles fixture is a poor duplicate-detection proxy — test
-   with realistic sheets through `captured()`.
-5. Windows inbox `onnxruntime.dll` (1.17.1, System32) shadows PATH —
-   the matching DLL is copied next to every exe that links the
-   recognizer (app + both OCR suites, WIN32-guarded).
+   the all-styles fixture is a poor duplicate-detection proxy.
+5. Windows inbox `onnxruntime.dll` (1.17.1, System32) shadows PATH — the
+   matching DLL is copied next to every exe that links the recognizer
+   (app + both OCR suites, WIN32-guarded).
 6. `session.scan` is model-free; `session.identity` + `recognition.ocr`
-   need the models and register only when `EXAM_SCANNER_VIETOCR_MODELS`
-   is configured (the windows-mingw preset does).
+   register only when `EXAM_SCANNER_VIETOCR_MODELS` is configured (the
+   windows-mingw preset does).
 7. The exam-config format is interim JSON (`app/exam_config.hpp`,
-   sample `configs/demo-12q-101.json`) until the DOCX parser lands.
+   `configs/demo-12q-101.json`, printable sheets
+   `configs/demo-12q-101-{blank,example}.png`).
+8. Portable deployment: `scripts/deploy-portable.ps1` builds a
+   self-contained 215 MB bundle (windeployqt + models + demo exam +
+   sheets), verified launching with NO Qt on PATH.
+9. The history was rewritten once by the user (author identity); commit
+   hashes in older messages may be stale — always use `git log`.
 
-## 5. Technical decisions (settled — do not reopen without new evidence)
+## 5. Next actions (ordered)
 
-1. **Toolchain = MinGW GCC 13.1 (Qt 6.8.3 installer) + CMake 3.30.5**
-   (`cmake_minimum_required` 3.22). Paths: `C:\Qt\Tools\mingw1310_64\bin`,
-   `C:\Qt\Tools\CMake_64\bin`, kit `C:/Qt/6.8.3/mingw_64`.
-2. **OpenCV 4.14.0 static** in `exam-scanner-deps/opencv` (no videoio).
-3. **Camera backend = Qt Multimedia**; OpenCV `VideoCapture` stays the
-   Linux fallback.
-4. **OCR = VietOCR vgg_seq2seq ONNX + ONNX Runtime C API**; models
-   pinned by SHA-256 (docs/OCR-EVALUATION.md holds the acquisition
-   record); `det.onnx` downloaded but unused (ink-crop replaces it).
-5. **Export = stdlib-only CSV module** (`exam_scanner::exporter`; the
-   directory is `src/export`, `export` being a C++ keyword).
-6. **Storage = INI-backed QSettings next to the exe; no database.**
-7. **Test harness** = dependency-free macros; Qt/ORT-backed suites get
-   PATH via ENVIRONMENT_MODIFICATION and (on Windows) DLL copies.
-8. **Error handling**: value error-structs, English diagnostics;
-   Vietnamese at the UI boundary (export paths map codes → Vietnamese;
-   config dialogs are Vietnamese-first with the English appended as
-   detail — finish the mapping when touching those paths).
-9. **Git identity** is repo-local `PhongNL <tiphong113@gmail.com>`.
+1. **M8 E1–E2** (see docs/EXAM-PAPER-SCANNING.md §4): integrate
+   `det.onnx` for text-line boxes, run VietOCR over them, and MEASURE on
+   a render of the sample exam before building anything else. Gate:
+   printed questions/options read correctly with diacritics.
+2. **M8 E3–E4**: exam layout reconstruction + colored-ink separation +
+   circle detection (the make-or-break step; calibrate on real
+   photographed papers — ask the user for them).
+3. **M8 E5–E7**: identity from the "Họ và tên" line, CSV key import +
+   typed dialog, multi-page students.
+4. Outstanding from before the pivot: hardware pass of the M5–M7
+   bubble mode (docs/TESTING.md §7) if the bubble mode is still wanted;
+   DOCX answer-key parsing; template authoring UX (may be superseded by
+   M8's layout reconstruction); rescan workflow (§8); calibration UI
+   (§11); fake-source pipeline tests.
 
-## 6. Build and test status (verified 2026-12-28, at HEAD `616b522`)
+## 6. Build and test status (verified 2026-12-28, at HEAD `40aedf3`)
 
 ```powershell
 $env:Path = "C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\CMake_64\bin;$env:Path"
@@ -138,75 +128,64 @@ model-backed), recognition.classifier, recognition.pipeline,
 capture.file_import, capture.camera_source, app.config (7), app.settings
 (4), exporter.csv (8), recognition.ocr (10, model-backed).
 
-Launch: `ExamScanner.exe --config configs/demo-12q-101.json --models
-C:/Users/phong/exam-scanner-deps/vietocr-onnx` once (Qt bin on PATH);
-after that the remembered settings drive startup with no arguments —
-config auto-loads, the camera reconnects when present. Not verified
-anywhere: MSVC preset, Linux presets, real cameras, real scanned sheets,
-real handwriting, and the manual checklist (docs/TESTING.md §7) on
-hardware.
+Launch: `out\build\windows-mingw\app\ExamScanner.exe` (Qt bin on PATH) —
+remembers config/camera/models from `settings.ini`. Portable bundle:
+`out\deploy\ExamScanner\` via `scripts\deploy-portable.ps1`.
+Not verified anywhere: MSVC preset, Linux presets, real cameras, real
+scanned sheets, real handwriting.
 
-## 7. Next actions (post-roadmap, in rough value order)
-
-1. **Hardware pass**: run the manual live-camera checklist
-   (docs/TESTING.md §7) with a real camera + printed sheets of the demo
-   config; measure the OCR threshold on real handwriting and recalibrate
-   if needed.
-2. **DOCX answer-key parsing** (spec §3.1/§3.3): ZIP + QXmlStreamReader,
-   replacing the interim JSON format; template strategy alongside
-   (§3.2).
-3. **Rescan workflow** (spec §8) + **calibration UI** (§11).
-4. Fake-source pipeline tests (inject an `ISheetImageSource` into the
-   worker) to cover camera paths in CI.
-5. Full error-code → Vietnamese mapping for the config dialogs.
-
-## 8. Known issues and failed approaches
+## 7. Known issues and failed approaches
 
 1. Whole-page ink comparison failed for realistic sheets; OpenCV
-   INTER_LANCZOS4 aliases on downscale; without the ink-crop short text
-   degrades — keep the current recognizer pipeline.
-2. SQLite storage was planned and is **forbidden by the spec** — do not
-   reintroduce (§4.1).
+   INTER_LANCZOS4 aliases on downscale; no ink-crop → short text
+   degrades. Keep the current recognizer pipeline.
+2. SQLite was planned and is **forbidden by the spec**.
 3. Ray-thickness "Circled" detection failed (M4); p95−p5 contrast
-   failed — do not reintroduce.
-4. **Subagent reports are unreliable**: one implementer reported success
-   without building; one review round returned no report (retry); one
-   remediation placed a snapshot inside the race window it was fixing.
-   Always re-verify: read the diff, rebuild, run ctest, re-run smoke
-   tests.
+   failed. Do not reintroduce.
+4. **Subagent reports are unreliable** (historical): success claimed
+   without building; one review returned no report; one remediation
+   placed a fix inside the race window it was closing. Always
+   re-verify: read the diff, rebuild, run ctest, re-run smoke tests.
 5. Background shell commands with an explicit timeout get killed — run
    long builds in the foreground.
 6. Camera frames rotated ~12° + 0.14 perspective → PaperTruncated by
-   design; 180° upside-down pages are geometrically undetectable with
-   symmetric calibration marks.
+   design; 180° upside-down pages are geometrically undetectable.
+7. In the M8 exam-paper mode, expect NEW unknowns: dense-page OCR
+   quality, circles larger than letters, colored-ink thresholds — all
+   gated by the E1–E4 measurement plan before product use.
 
-## 9. Git state
+## 8. Git state
 
-- Branch: `feature/project-foundation` (`main` at `fafb0fe`, never
-  merged). Recent: `616b522` preferences, `f37db26` storage correction,
-  `96b55ec` M7a remediation, `33d55f5` export wiring, `25f0cca` exporter
-  module, `4137045` M6 docs, `a25d4f5` M6 remediation, `e81f43e`,
-  `43eab9d`, `1fe924e` M6, then the M5 chain.
-- **Working tree**: `.opencode/agents/*.md` and `AGENTS.md` modified
-  (user-authored policy/provider updates — leave unstaged unless the
-  user says otherwise). Untracked: `.opencode/skills/{grill-me,grilling,
-  handoff}/` (harness-injected, leave untracked). No stashes.
+- Branch: `feature/project-foundation` (`main` at `d0d07ec`, never
+  merged). HEAD `40aedf3` (stop-camera, demo sheets, portable deploy) —
+  see `git log` for the current chain; the user rewrote history once
+  (author identity), so hashes in old conversations are stale.
+- Working tree at handoff time: clean apart from
+  `.opencode/agents/*.md` + `AGENTS.md` (user-authored policy updates —
+  leave them unless the user says otherwise) and harness-injected
+  `.opencode/skills/`. No stashes.
+- **The branch lives only on this machine — push it somewhere before
+  doing anything else** (the user was advised; not yet done at handoff).
 
-## 10. Important files (inspect first)
+## 9. Important files (inspect first)
 
-1. `PROJECT_SPEC.md` — the requirements contract (note §2: no
-   databases; §7.4: export columns; §4.2: identity OCR).
-2. `docs/ARCHITECTURE.md` — module map (§4.7 storage: no database),
-   threading §6, milestones §9.
-3. `docs/OCR-EVALUATION.md` — M6 approach + dependency record.
-4. `src/export/src/csv_export.cpp` + `app/app_settings.cpp` — the M7
-   surface.
-5. `src/session/src/scan_session.cpp` — the identity state machine;
-   `app/pipeline_worker.cpp` + `app/scan_controller.cpp` — the app
-   threading core.
-6. `app/exam_config.hpp` — the interim config schema;
-   `configs/demo-12q-101.json` — the sample exam.
-7. `tests/support/SyntheticSheet.hpp` + `tests/fixtures/ocr/` —
+1. `PROJECT_SPEC.md` — requirements contract (§2: no databases; §4.2:
+   identity; §7.4: export; §4: multi-page student workflow).
+2. `docs/EXAM-PAPER-SCANNING.md` — **the M8 design: user facts,
+   architecture, build order E1–E8, risks.**
+3. `docs/ARCHITECTURE.md` — module map (§4.7 storage: no database;
+   §9 milestones incl. M8), threading §6.
+4. `docs/OCR-EVALUATION.md` — the M6 approach + dependency acquisition
+   record (incl. det.onnx, unused until M8).
+5. `samples/de-thi-hoa-10-hk1-2023.md` — the real sample exam (M8
+   fixture source; truncated at Câu 8 — ask for the full file).
+6. `src/recognition/src/vietocr_text_recognizer.cpp` — the OCR pipeline
+   (read before touching OCR); `src/session/src/scan_session.cpp` — the
+   identity/page state machine.
+7. `app/pipeline_worker.cpp` + `app/scan_controller.cpp` — the app
+   threading core; `app/app_settings.cpp` — preferences.
+8. `tests/support/SyntheticSheet.hpp` + `tests/fixtures/ocr/` —
    fixtures (`assignMarkStyles` seeds are rotations mod 21).
-8. `docs/TESTING.md` — suite table + the manual checklist (§7).
-9. `AGENTS.md` — persistent agent rules (delegation policy).
+9. `docs/TESTING.md` — suite table + manual checklists.
+10. `AGENTS.md` — persistent agent rules (delegation policy: delegate
+    by default, review independently, verify everything yourself).
