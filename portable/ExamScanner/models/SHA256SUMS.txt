@@ -1,0 +1,5 @@
+7375c11ad23d52547a344ec5f53adf89db8302f035ceb3f1e67cff2c04069ae7  vietocr_encoder.onnx
+73b92cd370563952b345703ecdce84d8374a9f0a7018afee062170efe04f21f5  vietocr_decoder.onnx
+518345b7672fd36e534fb8ffcf6f6599c687793541259170834789fe2f7dd6e6  vietocr.json  (not pinned upstream; recorded 2026-12-28)
+090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f  det.onnx
+Source: github.com/duchoa1297/vietocr-onnx release ocr-v1 (Apache-2.0)
