@@ -5,12 +5,15 @@ recognizes marked answers, grades them against an answer key, and
 exports the results. Built with C++17, Qt 6 Widgets, OpenCV, and ONNX
 Runtime; Linux portability is preserved throughout.
 
-> **Status: M3 complete (domain model + grading engine).** The build
-> system, test harness, core library, the Vietnamese Qt Widgets main
-> window, and the pure-C++ grading engine (spec §5/§6 rules, 64 tests)
-> exist and are verified building and passing tests on native Windows.
-> The imaging/recognition pipeline (M4) is next — see the
-> [roadmap](docs/ARCHITECTURE.md#9-milestones).
+> **Status: product pivot agreed 2026-12-29 — template-based exam
+> scanning.** The foundation (M1–M7: domain/grading, imaging, capture,
+> VietOCR identity, export, preferences — all built, tested, reviewed)
+> and the M8 exam-paper assets (text-line detection, page OCR, layout
+> parsing, circled-answer detection) are retained. The active direction:
+> import the teacher's exam PDF once, parse it into common + per-code
+> templates, then align scans to templates and grade against the
+> teacher's answer key. Design and roadmap:
+> [docs/TEMPLATE-ARCHITECTURE.md](docs/TEMPLATE-ARCHITECTURE.md).
 
 ## Requirements
 
@@ -22,12 +25,16 @@ Runtime; Linux portability is preserved throughout.
 | CMake     | ≥ 3.21  |                                                |
 | Git       | ≥ 2.30  |                                                |
 
-Current runtime dependencies: **Qt 6 Widgets only** (grading/core are
-pure C++17). OpenCV is required from milestone M4 on — it is built from
-source with the same MinGW toolchain and installed to
+Current runtime dependencies: **Qt 6 (Widgets + Multimedia for the
+camera)**, **OpenCV** and **ONNX Runtime** (OCR; see
+[docs/OCR-EVALUATION.md](docs/OCR-EVALUATION.md)). `core` and
+`grading` remain pure C++17. OpenCV is built from source with the same
+MinGW toolchain and installed to
 `C:\Users\phong\exam-scanner-deps\opencv` (static libs,
-`core,imgproc,imgcodecs,calib3d`); ONNX Runtime is needed at M6 (see
-[docs/OCR-EVALUATION.md](docs/OCR-EVALUATION.md)).
+`core,imgproc,imgcodecs,calib3d` — note the CI build script assembles
+`core,imgproc,imgcodecs` only). The planned PDF import (roadmap T1)
+will add the **QtPdf** module, which is not yet installed in the local
+kit.
 
 ## Building on Windows (MinGW, verified)
 
@@ -73,6 +80,7 @@ exam-scanner/
 ## Documentation
 
 - [Architecture and module responsibilities](docs/ARCHITECTURE.md)
+- [Template-based scanning design and roadmap (current direction)](docs/TEMPLATE-ARCHITECTURE.md)
 - [Dependency report and environment status](docs/DEPENDENCIES.md)
 - [Testing strategy](docs/TESTING.md)
 

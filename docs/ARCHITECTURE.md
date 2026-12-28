@@ -1,20 +1,28 @@
 # Exam Scanner — Architecture
 
-Status: **foundation stage**. This document describes the target
-architecture and module responsibilities. Only the parts marked
-*implemented* exist in code today; everything else is planned and
-sequenced by the milestone roadmap at the end.
+Status: **M1–M8(partial) implemented** (see the milestone table and
+[TEMPLATE-ARCHITECTURE.md](TEMPLATE-ARCHITECTURE.md) for the current
+direction). This document describes the target architecture and module
+responsibilities; statuses in the module map below reflect what exists
+in code. Hardware validation of camera flows is still outstanding
+(docs/TESTING.md §7).
 
 ## 1. Purpose
 
 Exam Scanner is a Windows-first desktop application that:
 
-1. Acquires images of exam answer sheets (camera or file import).
-2. Preprocesses them (deskew, perspective correction, region detection).
-3. Recognizes marked answers (and later handwritten content via ONNX
-   models).
-4. Grades recognized answers against an answer key.
-5. Stores results and exports them (CSV, later PDF).
+1. Imports the teacher's existing exam document (PDF first) and parses
+   it into reusable scanning templates (common regions + per-exam-code
+   question/option regions; the teacher's CSV/typed answer key is
+   attached per code) — see
+   [TEMPLATE-ARCHITECTURE.md](TEMPLATE-ARCHITECTURE.md).
+2. Acquires images of students' papers (camera or file import).
+3. Validates image quality, aligns each page to its template
+   (deskew, perspective correction, content-based refinement).
+4. Recognizes marked answers (circle marks via colored-ink geometry)
+   and handwritten student information via ONNX models.
+5. Grades recognized answers against the teacher's answer key.
+6. Stores results and exports them (CSV, later PDF).
 
 Linux is a supported future target; every design decision below is made
 with that constraint in mind.
@@ -74,12 +82,22 @@ modules listed above it in the table (plus its third-party libraries).
 | `core`      | implemented   | —                           | —                 |
 | `app` / `ui`| partially     | all modules                 | Qt 6 Widgets      |
 | `grading`   | implemented   | `core`                      | —                 |
-| `storage`   | planned       | `core`                      | Qt Core (INI-backed QSettings) |
-| `export`    | planned       | `core`                      | — (CSV stdlib only) |
+| `storage`   | implemented   | `core`                      | Qt Core (INI-backed QSettings) |
+| `export`    | implemented   | `core`                      | — (CSV stdlib only) |
 | `imaging`   | implemented   | `core`                      | OpenCV            |
-| `capture`   | partially     | `imaging`                   | OpenCV / Qt Multimedia |
+| `capture`   | implemented   | `imaging`                   | OpenCV / Qt Multimedia |
 | `recognition` | implemented | `core`, `imaging`          | OpenCV, ONNX Runtime |
 | `session`   | implemented   | `core`, `grading`, `imaging`, `recognition` | OpenCV |
+| `document`  | planned (T2)  | `core`                      | Qt Pdf (pdfium)   |
+| `template`  | planned (T3/T4) | `core`, `document`, `imaging` | — (JSON persistence) |
+
+The `document` module (PDF → pages of text items with exact boxes +
+reference page renders) and the `template` module (common template +
+per-exam-code templates, extraction, validation, persistence) are
+specified in [TEMPLATE-ARCHITECTURE.md](TEMPLATE-ARCHITECTURE.md), the
+design for the template-based product direction agreed 2026-12-29.
+They feed `session` by composition; `cv::Mat` stays out of their public
+interfaces.
 
 ### 4.1 `core` *(implemented)*
 
@@ -152,7 +170,7 @@ public:
 
 Also owns the fixture-based integration tests for sheet geometry.
 
-### 4.5 `capture` *(partially implemented, M5)*
+### 4.5 `capture` *(implemented, M5)*
 
 Image acquisition, deliberately the only module that touches camera APIs:
 
@@ -176,15 +194,19 @@ rebuilding it costs ~30 min, while Qt 6.8.3 Multimedia
 in the verified kit — Qt Multimedia is the first backend. OpenCV
 `VideoCapture` remains the fallback if a Linux backend is needed later.
 
-### 4.6 `recognition` *(implemented for geometry, M4; OCR planned, M6)*
+### 4.6 `recognition` *(implemented: geometry M4, OCR M6, exam-paper assets M8 E1–E4)*
 
 Turns a preprocessed sheet + layout into `RecognizedAnswer`s.
 
-- Bubble-sheet marking detection first: geometry + thresholding on the
+- Bubble-sheet marking detection: geometry + thresholding on the
   regions from `SheetLayout`. Deterministic, testable.
-- ONNX models later (e.g., handwritten student ID): behind a narrow
-  interface so models can be swapped or disabled without touching
-  callers.
+- Handwritten student identity OCR (VietOCR via ONNX Runtime, M6),
+  behind a narrow interface so models can be swapped or disabled
+  without touching callers.
+- Exam-paper assets (M8 E1–E4, retained through the template pivot —
+  see [TEMPLATE-ARCHITECTURE.md](TEMPLATE-ARCHITECTURE.md) §3):
+  `TextLineDetector` + `PageTextReader`, `reconstructExamLayout`,
+  `detectCircledAnswers` + `buildStudentInkMask`.
 
 ```cpp
 class IAnswerRecognizer {
@@ -195,7 +217,7 @@ public:
 };
 ```
 
-### 4.7 `storage` *(planned, M7)*
+### 4.7 `storage` *(implemented, M7)*
 
 Application preferences, persisted as INI-backed `QSettings` (registry
 free, so user data stays portable and offline): the remembered camera
@@ -210,11 +232,11 @@ this section planned SQLite for results history; that plan is withdrawn
 as contradicting the contract, and scope control (section 16) rules out
 result history beyond the CSV exports anyway.
 
-### 4.8 `export` *(planned, M7)*
+### 4.8 `export` *(implemented, M7)*
 
 CSV export of results (stdlib-only CSV writer with quoting rules, RFC
-4180). PDF export (per-sheet annotated image) is a later extension and
-will be evaluated separately.
+4180; UTF-8 with BOM for Excel). PDF export (per-sheet annotated
+image) is a later extension and will be evaluated separately.
 
 ### 4.9 `session` *(implemented, M5c part 2)*
 
@@ -310,3 +332,12 @@ reserved for programming errors (broken invariants).
 | M6 | ONNX model inference (student ID OCR)        | `recognition` |
 | M7 | Persistence + CSV export                     | `storage`, `export` |
 | M8 | Exam-paper scanning: students circle answers on the real exam; full-page OCR | `recognition`, `session` |
+
+**Direction change 2026-12-29:** the product pivoted to template-based
+scanning — exam PDFs are parsed once at import into common + per-code
+templates, and scans are aligned to and graded against those templates
+instead of reconstructing the layout per scanned page.
+[TEMPLATE-ARCHITECTURE.md](TEMPLATE-ARCHITECTURE.md) holds the decision
+record, the old→new milestone mapping (M8 E1–E8 → T-series), and the
+roadmap T1–T9 with acceptance criteria. M1–M7 and the M8 E1–E4 assets
+are retained; the bubble-sheet mode remains as a secondary mode.
