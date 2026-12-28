@@ -96,11 +96,13 @@ ctest --test-dir out/build/<preset> -R core.version --output-on-failure
 | `imaging.preprocess` | `test_imaging_preprocess` | paper detection, quad ordering, warp, rejections |
 | `imaging.quality`  | `test_imaging_quality`  | sharpness/brightness/contrast metrics and gates |
 | `imaging.page_tracker` | `test_imaging_page_tracker` | page tracking: new/same/duplicate/uncertain verdicts, dark pages, handwriting |
-| `session.scan`     | `test_session_scan`    | ScanSession workflow: completion, duplicates, failures, key/layout compatibility |
+| `session.scan`     | `test_session_scan`    | ScanSession manual identity workflow: completion, duplicates, failures, key/layout compatibility (model-free) |
+| `session.identity` | `test_session_identity` | ScanSession OCR identity mode: confident reads auto-complete, uncertain ones wait, stale/empty confirmations rejected (needs the VietOCR models; registered only when configured) |
 | `recognition.classifier` | `test_recognition_mark_classifier` | mark-style classification against the fixture matrix |
 | `recognition.pipeline` | `test_recognition_pipeline` | render → distort → preprocess → recognize → grade |
 | `capture.file_import` | `test_capture_file_import` | file enumeration, error paths, full pipeline from files |
 | `capture.camera_source` | `test_capture_camera_source` | camera listing and open-time error paths (no hardware required) |
+| `recognition.ocr` | `test_recognition_ocr` | VietOCR line recognition: exact fixture reads, ink-crop, blank/uniform images, malformed configs (needs the models; registered only when configured) |
 
 ## 7. Manual checklist — live camera (M5c)
 
@@ -125,3 +127,11 @@ DLLs):
    error; Kết nối lại camera with the device reattached resumes the
    same session without reprocessing completed pages.
 7. The UI stays responsive throughout (no blocking on the event loop).
+8. OCR identity (needs `--models`): a sheet with clearly legible
+   handwriting completes without a dialog; hard-to-read handwriting
+   opens the "Xác nhận thông tin học sinh" dialog (prefilled, OK stays
+   disabled while a field is blank); confirming completes the student,
+   cancelling drops the page and re-presenting the same sheet is then
+   ignored until a different sheet passes. Swapping sheets behind an
+   open dialog never grades the replacement page under the old
+   identity.
