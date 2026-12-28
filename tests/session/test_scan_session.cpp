@@ -12,6 +12,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using exam_scanner::core::AnswerKeyEntry;
@@ -81,6 +82,41 @@ EXAM_TEST_CASE(invalidSetupIsRejectedAtConstruction)
         threw = true;
     }
     EXPECT_TRUE(threw);
+}
+
+/// The key must grade exactly the sheet the layout describes; otherwise
+/// every frame would fail grading with a misleading diagnostic.
+EXAM_TEST_CASE(incompatibleAnswerKeyIsRejectedAtConstruction)
+{
+    const auto layout = makeSyntheticLayout(SyntheticSheetGeometry{}, kQuestions, kOptions);
+    const auto rejects = [&layout](exam_scanner::core::AnswerKey key) {
+        bool threw = false;
+        try {
+            const ScanSession session(std::move(key), layout);
+            (void)session;
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        return threw;
+    };
+
+    exam_scanner::core::AnswerKey wrongCode = makeKey();
+    wrongCode.examCode = "202";
+    EXPECT_TRUE(rejects(std::move(wrongCode)));
+
+    exam_scanner::core::AnswerKey wrongCount = makeKey();
+    wrongCount.entries.pop_back();
+    EXPECT_TRUE(rejects(std::move(wrongCount)));
+
+    exam_scanner::core::AnswerKey wrongOptions = makeKey();
+    wrongOptions.optionCount = kOptions + 1;
+    EXPECT_TRUE(rejects(std::move(wrongOptions)));
+
+    exam_scanner::core::AnswerKey wrongLetter = makeKey();
+    wrongLetter.entries[0].correctAnswers = {"Z"}; // only options A-D exist
+    EXPECT_TRUE(rejects(std::move(wrongLetter)));
+
+    EXPECT_TRUE(!rejects(makeKey())); // the matching key is accepted
 }
 
 EXAM_TEST_CASE(fullWorkflowCompletesStudentsAndSkipsDuplicates)

@@ -47,6 +47,11 @@ struct ScanOutcome {
 /// newly presented page recognizes the marks and grades the student
 /// against the answer key.
 ///
+/// The answer key must grade exactly the sheet the layout describes
+/// (same exam code, question count and option counts); a mismatch is a
+/// setup error rejected at construction. The preprocessor is configured
+/// from the layout's page aspect ratio.
+///
 /// Scope: single-page sheets — every new page completes one student.
 /// Multi-page students and student-identity OCR are later milestones;
 /// until then the caller supplies the student identity per frame.
