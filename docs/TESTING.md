@@ -61,9 +61,9 @@ imaging + geometry recognition in < 2 s on the reference machine.
 ## 4. Running the tests
 
 ```bash
-# Windows (from repo root, after configuring once)
-cmake --preset windows-msvc
-ctest --preset windows-msvc-release
+# Windows (from repo root, after configuring once; the verified toolchain)
+cmake --preset windows-mingw
+ctest --preset windows-mingw
 
 # Linux
 cmake --preset linux-debug
@@ -88,3 +88,40 @@ ctest --test-dir out/build/<preset> -R core.version --output-on-failure
 |--------------------|-------------------------|-------------------------------------------------|
 | `core.version`     | `test_core_version`     | version string/number match the CMake project version |
 | `support.framework`| `test_support_framework` | the test harness itself: failure counting, macro evaluation order |
+| `core.answer_key`  | `test_core_answer_key`  | answer-key validation and normalization rules |
+| `core.result`      | `test_core_result`      | StudentResult aggregates over per-question results |
+| `grading.classify` | `test_grading_classify` | §5.1/§5.2 selection/classification rules |
+| `grading.scoring`  | `test_grading_scoring`  | scoreQuestion and gradeStudent, error channel |
+| `imaging.layout`   | `test_imaging_layout`  | SheetLayout validation (12 rules) |
+| `imaging.preprocess` | `test_imaging_preprocess` | paper detection, quad ordering, warp, rejections |
+| `imaging.quality`  | `test_imaging_quality`  | sharpness/brightness/contrast metrics and gates |
+| `imaging.page_tracker` | `test_imaging_page_tracker` | page tracking: new/same/duplicate/uncertain verdicts, dark pages, handwriting |
+| `session.scan`     | `test_session_scan`    | ScanSession workflow: completion, duplicates, failures, key/layout compatibility |
+| `recognition.classifier` | `test_recognition_mark_classifier` | mark-style classification against the fixture matrix |
+| `recognition.pipeline` | `test_recognition_pipeline` | render → distort → preprocess → recognize → grade |
+| `capture.file_import` | `test_capture_file_import` | file enumeration, error paths, full pipeline from files |
+| `capture.camera_source` | `test_capture_camera_source` | camera listing and open-time error paths (no hardware required) |
+
+## 7. Manual checklist — live camera (M5c)
+
+The camera suite cannot require hardware, so live delivery is verified by
+hand against this list on a machine with a webcam (needs
+`C:/Qt/6.8.3/mingw_64/bin` on `PATH` next to the app, or deployed Qt
+DLLs):
+
+1. `listCameras()` shows the attached camera; opening it via the UI
+   reaches the first frame within a few seconds.
+2. Live preview flows smoothly while a sheet is out of frame, in frame,
+   and removed again.
+3. Presenting a printed sheet of the loaded exam config: the paper
+   border turns from red to green on classification, one confirmation
+   sound per completed page, and the student appears in the results
+   table.
+4. Presenting the same sheet again shows the "already scanned" status
+   and no second result row.
+5. Tạm dừng freezes delivery; Tiếp tục resumes with the freshest frame;
+   neither is reported as a camera error.
+6. Unplugging the camera mid-session exhausts the source with a camera
+   error; Kết nối lại camera with the device reattached resumes the
+   same session without reprocessing completed pages.
+7. The UI stays responsive throughout (no blocking on the event loop).

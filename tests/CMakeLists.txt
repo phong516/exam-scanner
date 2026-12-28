@@ -258,3 +258,31 @@ target_link_libraries(test_capture_file_import
 )
 
 add_test(NAME capture.file_import COMMAND test_capture_file_import)
+
+# ---------------------------------------------------------------------------
+
+# CameraSource links Qt Multimedia (behind a Qt-free header). The test
+# creates a QCoreApplication, so it links Qt6::Core and needs the Qt DLLs
+# on PATH at run time.
+find_package(Qt6 REQUIRED COMPONENTS Core)
+
+add_executable(test_capture_camera_source
+    capture/test_camera_source.cpp
+)
+
+target_link_libraries(test_capture_camera_source
+    PRIVATE
+        exam_scanner::capture_camera
+        Qt6::Core
+        exam_scanner::warnings
+)
+
+target_include_directories(test_capture_camera_source
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
+)
+
+add_test(NAME capture.camera_source COMMAND test_capture_camera_source)
+
+set_tests_properties(capture.camera_source PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:C:/Qt/6.8.3/mingw_64/bin"
+)
