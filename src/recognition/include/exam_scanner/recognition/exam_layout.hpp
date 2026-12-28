@@ -79,8 +79,10 @@ struct ExamLayout {
 /// and the caller must reject the page for operator review - never guess.
 ///
 /// Structure rules: a question marker is a line that STARTS with "câu"
-/// (case-insensitive, uppercase "Â" folds to "â"; the diacritic itself is
-/// strict, so "Cau"/"Cầu" do not match), optionally followed by whitespace,
+/// (case-insensitive, uppercase "Â" folds to "â"; the no-diacritic form
+/// "cau" also matches because OCR measurably drops the circumflex on marker
+/// lines - the anchor plus the number token carry the meaning. Other
+/// diacritics like "cầu" do not match), optionally followed by whitespace,
 /// then 1-3 digits without a leading zero, followed by end-of-text,
 /// whitespace or punctuation. Anchoring at the line start and delimiting the
 /// number keep prose references ("xem lại câu 2") and digit-leading stems

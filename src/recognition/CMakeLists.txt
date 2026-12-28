@@ -9,9 +9,11 @@ find_package(OpenCV REQUIRED COMPONENTS core imgproc)
 
 add_library(exam_scanner_recognition STATIC
     include/exam_scanner/recognition/answer_recognizer.hpp
+    include/exam_scanner/recognition/exam_circle_detector.hpp
     include/exam_scanner/recognition/exam_layout.hpp
     include/exam_scanner/recognition/geometry_bubble_recognizer.hpp
     include/exam_scanner/recognition/page_text_line.hpp
+    src/exam_circle_detector.cpp
     src/exam_layout.cpp
     src/geometry_bubble_recognizer.cpp
 )

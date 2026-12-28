@@ -30,7 +30,7 @@ value error-structs; **no databases (spec §2 forbids them)**.
 | M5 | Capture (file + camera) + scanning workflow + UI wiring | ✅ Done, reviewed, remediated |
 | M6 | OCR student identity (VietOCR + ONNX Runtime) | ✅ Done, reviewed, remediated |
 | M7 | Export (CSV) + storage (INI preferences) — rescoped from SQLite (spec forbids databases) | ✅ Done, reviewed, remediated |
-| M8 | **Exam-paper scanning: students circle answers on the real exam paper; full-page OCR** | 🚧 In progress: E1–E3 done (det.onnx `TextLineDetector`, `PageTextReader`, `reconstructExamLayout` exam layout parser — measured on the rendered sample exam) — see §5 and docs/EXAM-PAPER-SCANNING.md |
+| M8 | **Exam-paper scanning: students circle answers on the real exam paper; full-page OCR** | 🚧 In progress: E1–E4-synthetic done (det.onnx `TextLineDetector`, `PageTextReader`, `reconstructExamLayout`, `detectCircledAnswers` + `buildStudentInkMask`); **E4 real-photo calibration awaiting the user's photographs** — see §5 and docs/EXAM-PAPER-SCANNING.md |
 
 **The product pivot (confirmed by the user on 2026-12-28):** M1–M7 built
 a standardized bubble-sheet scanner. The user's school does NOT use
@@ -96,30 +96,28 @@ and BGR color frames end to end.
 
 ## 5. Next actions (ordered)
 
-1. **M8 E1–E3: DONE (2026-12-28)** — `TextLineDetector` (det.onnx, DB
-   post-processing per upstream `boxes_from_bitmap`) + `PageTextReader`
-   + `reconstructExamLayout` (model-free exam layout parser with
-   never-guess sanity rules; `PageTextLine` moved to its own header) in
+1. **M8 E1–E4(synthetic): DONE (2026-12-28)** — `TextLineDetector`
+   (det.onnx, DB post-processing per upstream `boxes_from_bitmap`),
+   `PageTextReader`, `reconstructExamLayout` (model-free layout parser,
+   markers anchored to line start accepting the OCR "cau" no-diacritic
+   variant), `detectCircledAnswers` + `buildStudentInkMask` (model-free
+   colored-ink separation with printed-navy handling) in
    `src/recognition/`. Gated by `recognition.detector`,
-   `recognition.page_ocr` (incl. the E3 end-to-end case) and the
-   model-free `recognition.exam_layout` (14 cases) on the rendered
-   sample-exam fixture (`tests/fixtures/exam/sample-exam-page.png`,
-   regen: `scripts/render-exam-fixture.ps1`). Measured: 63 lines,
-   99.8% row / 98.8% pixel ink coverage, all "Câu" stems + 32 option
-   lines (8 per letter) with diacritics, layout 8 questions × A–D;
-   known word-level misreads recorded in docs/OCR-EVALUATION.md §M8.
-2. **M8 E4**: colored-ink separation + circle detection (the
-   make-or-break step). **Waiting on the user for photographs of real
-   filled-in pages under the camera** (the primary agent cannot view
-   images — use image-capable subagents to inspect them). Synthetic
-   wobbly-ellipse circles in blue/purple can be built meanwhile
-   (deterministic fixture generation, cf. SyntheticSheet). NOTE:
-   `SheetPreprocessor` currently emits grayscale; colored-ink separation
-   needs color pages to reach recognition, so imaging must keep BGR (the
-   detector/recognizer already accept BGR/BGRA).
+   `recognition.page_ocr` (E2 strings, E3 layout end-to-end, E4
+   circled-answer end-to-end 8/8), model-free `recognition.exam_layout`
+   (21 cases) and `recognition.exam_circles` (13 cases) on the rendered
+   fixture (`scripts/render-exam-fixture.ps1`, now with grayscale AA —
+   see docs/OCR-EVALUATION.md §M8 for the ClearType finding). Known risk
+   recorded: rings crossing "Câu N" markers can break first-pass layout
+   (operator review; E7 must surface it).
+2. **M8 E4 (real)**: calibrate every E4 constant on REAL photographed
+   filled-in pages — **waiting on the user for photographs** (the
+   primary agent cannot view images — use image-capable subagents to
+   inspect them).
 3. **M8 E5–E7**: identity from the "Họ và tên" line, CSV key import +
    typed dialog, multi-page students (E7 consumes the layout parser's
-   `trailing` continuation-question semantics).
+   `trailing` semantics and must surface layout-failed pages for
+   operator review).
 4. Outstanding from before the pivot: hardware pass of the M5–M7
    bubble mode (docs/TESTING.md §7) if the bubble mode is still wanted;
    DOCX answer-key parsing; template authoring UX (may be superseded by
@@ -135,16 +133,16 @@ cmake --build --preset windows-mingw
 ctest --preset windows-mingw
 ```
 
-Zero warnings, **23/23 suites**: core.version, support.framework,
+Zero warnings, **24/24 suites**: core.version, support.framework,
 core.answer_key, core.result, grading.classify, grading.scoring,
 imaging.layout, imaging.preprocess, imaging.quality, imaging.page_tracker
 (16 cases), session.scan (4, model-free), session.identity (8,
 model-backed), recognition.classifier, recognition.pipeline,
-recognition.exam_layout (20, model-free, M8 E3), capture.file_import,
-capture.camera_source, app.config (7), app.settings (4), exporter.csv (8),
-recognition.ocr (10, model-backed), recognition.detector (7,
-model-backed, M8 E1), recognition.page_ocr (4, model-backed, M8 E2+E3
-end-to-end).
+recognition.exam_layout (21, model-free, M8 E3), recognition.exam_circles
+(13, model-free, M8 E4), capture.file_import, capture.camera_source,
+app.config (7), app.settings (4), exporter.csv (8), recognition.ocr (10,
+model-backed), recognition.detector (7, model-backed, M8 E1),
+recognition.page_ocr (5, model-backed, M8 E2 + E3/E4 end-to-end).
 
 Launch: `out\build\windows-mingw\app\ExamScanner.exe` (Qt bin on PATH) —
 remembers config/camera/models from `settings.ini`. Portable bundle:

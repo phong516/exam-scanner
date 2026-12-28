@@ -6,14 +6,19 @@
 // E2 gate checks the recognized exam fixture for pinned Vietnamese strings
 // (diacritics intact), ignoring whitespace differences.
 
+#include <exam_scanner/recognition/exam_circle_detector.hpp>
 #include <exam_scanner/recognition/exam_layout.hpp>
 #include <exam_scanner/recognition/page_text_reader.hpp>
 
+#include "ExamCircleTestSupport.hpp"
 #include "TestMacros.hpp"
 
 #include <opencv2/core.hpp>
 #include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -22,9 +27,16 @@
 #include <string>
 #include <vector>
 
+using exam_scanner::recognition::CircledState;
+using exam_scanner::recognition::buildStudentInkMask;
+using exam_scanner::recognition::detectCircledAnswers;
+using exam_scanner::recognition::ExamCircleError;
+using exam_scanner::recognition::ExamCircleResult;
 using exam_scanner::recognition::ExamLayout;
 using exam_scanner::recognition::ExamLayoutError;
+using exam_scanner::recognition::ExamOptionCircle;
 using exam_scanner::recognition::ExamOptionLayout;
+using exam_scanner::recognition::ExamQuestionCircles;
 using exam_scanner::recognition::ExamQuestionLayout;
 using exam_scanner::recognition::OcrError;
 using exam_scanner::recognition::PageTextLine;
@@ -113,31 +125,34 @@ bool startsWithOptionLetter(const std::string& text, char& letter)
     return false;
 }
 
-/// Anchored "Câu N" check on the canonical text: the question number must
-/// parse to `number` and not be the prefix of a longer number ("Câu 1" must
-/// not match "Câu 10"), so substring matching alone would be too weak.
+/// Anchored "Câu N" check mirroring the production parser (E3): the
+/// canonical line must START with "câu" (or the OCR no-diacritic variant
+/// "cau"), followed by digits parsing to `number` with a digit boundary.
+/// Mid-line references ("xem lại câu 2") must not satisfy the check.
 bool hasQuestionMarker(const std::vector<PageTextLine>& lines, int number)
 {
-    const std::string prefix = "c\u00e2u"; // "câu" in canonical form
+    const std::string circumflex = "c\u00e2u"; // "câu" in canonical form
+    const std::string diacriticless = "cau";
     for (const PageTextLine& line : lines) {
         const std::string text = canonicalizeForMatch(line.text);
-        std::size_t at = text.find(prefix);
-        while (at != std::string::npos) {
-            std::size_t digits = at + prefix.size();
+        for (const std::string& prefix : {circumflex, diacriticless}) {
+            if (text.size() < prefix.size() || text.compare(0, prefix.size(), prefix) != 0) {
+                continue; // not a marker line: the prefix must start the line
+            }
+            const std::size_t digitsStart = prefix.size();
             int parsed = 0;
             std::size_t count = 0;
-            while (count < 4 && digits + count < text.size() && text[digits + count] >= '0'
-                   && text[digits + count] <= '9') {
-                parsed = parsed * 10 + (text[digits + count] - '0');
+            while (count < 4 && digitsStart + count < text.size() && text[digitsStart + count] >= '0'
+                   && text[digitsStart + count] <= '9') {
+                parsed = parsed * 10 + (text[digitsStart + count] - '0');
                 ++count;
             }
             const bool numberEndsHere =
-                digits + count == text.size()
-                || !(text[digits + count] >= '0' && text[digits + count] <= '9');
+                digitsStart + count == text.size()
+                || !(text[digitsStart + count] >= '0' && text[digitsStart + count] <= '9');
             if (count > 0 && parsed == number && numberEndsHere) {
                 return true;
             }
-            at = text.find(prefix, at + 1);
         }
     }
     return false;
@@ -373,6 +388,188 @@ EXAM_TEST_CASE(layoutReconstructionOnExamFixture)
         EXPECT_TRUE(lettersInOrder);
         EXPECT_TRUE(optionsBelowMarker);
         EXPECT_TRUE(optionsInsidePage);
+    }
+}
+
+// M8 E4 end-to-end on the rendered exam fixture: draw deterministic wobbly
+// blue circles around the letter portion of a chosen answer per question
+// ("BACDABCD" for Câu 1..8), then detect the circled options using the
+// PRE-CIRCLE layout. The second half is a measurement only (recorded, never
+// gated): re-running PageTextReader + reconstructExamLayout on the CIRCLED
+// page tells us whether E2/E3 still parse with rings drawn over the letters.
+EXAM_TEST_CASE(circleDetectionOnCircledExamFixture)
+{
+    const PageTextReader* reader = validReader();
+    if (reader == nullptr) {
+        return;
+    }
+
+    const std::string path = gFixtureDirectory + "/sample-exam-page.png";
+    const cv::Mat page = cv::imread(path, cv::IMREAD_COLOR);
+    EXPECT_TRUE(!page.empty());
+    if (page.empty()) {
+        std::fprintf(stderr, "cannot read fixture '%s'\n", path.c_str());
+        return;
+    }
+
+    const PageTextResult textResult = reader->read(page);
+    EXPECT_TRUE(textResult.ok());
+    if (!textResult.ok()) {
+        std::fprintf(stderr, "page read failed (code %d): %s\n",
+                     static_cast<int>(textResult.error.code), textResult.error.message.c_str());
+        return;
+    }
+
+    ExamLayoutError layoutError;
+    const ExamLayout layout = reconstructExamLayout(textResult.lines, layoutError);
+    EXPECT_TRUE(layoutError.ok());
+    EXPECT_TRUE(layout.questions.size() == 8);
+    if (!layoutError.ok() || layout.questions.size() != 8) {
+        std::fprintf(stderr, "circled-answer fixture: layout unavailable (code %d): %s (%zu questions)\n",
+                     static_cast<int>(layoutError.code), layoutError.message.c_str(),
+                     layout.questions.size());
+        return;
+    }
+
+    const std::string answers = "BACDABCD";
+    cv::Mat circled = page.clone();
+    for (std::size_t questionIndex = 0; questionIndex < layout.questions.size(); ++questionIndex) {
+        const ExamQuestionLayout& question = layout.questions[questionIndex];
+        const char answer = answers[questionIndex];
+        const ExamOptionLayout* target = nullptr;
+        for (const ExamOptionLayout& option : question.options) {
+            if (option.letter == answer) {
+                target = &option;
+            }
+        }
+        EXPECT_TRUE(target != nullptr);
+        if (target == nullptr) {
+            continue;
+        }
+        // Letter portion at the option box's left edge (same geometry as the
+        // detector: left 35% of the option line, capped at one line height).
+        const cv::Rect& box = target->box;
+        const double coreWidth = std::min(
+            exam_scanner::recognition::kCircleCoreWidthFraction * box.width,
+            exam_scanner::recognition::kCircleCoreMaxHeightFactor * box.height);
+        const double centerX = box.x + coreWidth * 0.5;
+        const double centerY = box.y + box.height * 0.5;
+        exam_scanner::test::drawWobblyCircle(
+            circled, centerX, centerY, 1.5 * coreWidth * 0.5, 1.5 * box.height * 0.5,
+            exam_scanner::test::kBluePenBgr,
+            0xE4F1C0DEull + static_cast<std::uint64_t>(questionIndex));
+    }
+
+    ExamCircleError circleError;
+    const ExamCircleResult circleResult = detectCircledAnswers(circled, layout, circleError);
+    EXPECT_TRUE(circleError.ok());
+    EXPECT_TRUE(circleResult.ok());
+    EXPECT_TRUE(circleResult.questions.size() == layout.questions.size());
+    if (!circleResult.ok() || circleResult.questions.size() != layout.questions.size()) {
+        std::fprintf(stderr, "circle detection on fixture failed (code %d): %s\n",
+                     static_cast<int>(circleError.code), circleError.message.c_str());
+        return;
+    }
+
+    for (std::size_t questionIndex = 0; questionIndex < circleResult.questions.size();
+         ++questionIndex) {
+        const ExamQuestionCircles& questionCircles = circleResult.questions[questionIndex];
+        std::string states;
+        char detected = 0;
+        int circledCount = 0;
+        for (const ExamOptionCircle& option : questionCircles.options) {
+            if (!states.empty()) {
+                states += ' ';
+            }
+            const char* label = option.state == CircledState::Circled
+                ? "Circled"
+                : (option.state == CircledState::Uncertain ? "Uncertain" : "NotCircled");
+            char buffer[64] = {};
+            std::snprintf(buffer, sizeof(buffer), "%c=%s(%.2f)", option.letter, label,
+                          option.ringCoverage);
+            states += buffer;
+            if (option.state == CircledState::Circled) {
+                detected = option.letter;
+                ++circledCount;
+            }
+        }
+        std::printf("  Câu %d: %s -> %c (expected %c)\n", questionCircles.number,
+                    states.c_str(), detected == 0 ? '?' : detected, answers[questionIndex]);
+        EXPECT_EQ(questionCircles.number, layout.questions[questionIndex].number);
+        EXPECT_EQ(circledCount, 1);
+        EXPECT_EQ(detected, answers[questionIndex]);
+    }
+    EXPECT_TRUE(circleResult.uncertainQuestions.empty());
+    if (!circleResult.uncertainQuestions.empty()) {
+        std::fprintf(stderr, "circled-answer fixture: uncertain questions:");
+        for (int number : circleResult.uncertainQuestions) {
+            std::fprintf(stderr, " %d", number);
+        }
+        std::fprintf(stderr, "\n");
+    }
+
+    // Measurement only (not gated): re-run E2 + E3 on the circled page with
+    // the student ink ERASED (buildStudentInkMask + whitening) to see whether
+    // OCR text boxes and layout reconstruction survive rings drawn over the
+    // printed letters. A first-pass layout is required to know where printed
+    // colored ink is; here the plain-page layout provides it. The raw
+    // circled page (ink kept) is recorded too.
+    const PageTextResult rawReRead = reader->read(circled);
+    if (!rawReRead.ok()) {
+        std::fprintf(stderr,
+                     "RE-PARSE MEASUREMENT (raw circled page): PageTextReader FAILED "
+                     "(code %d): %s\n",
+                     static_cast<int>(rawReRead.error.code), rawReRead.error.message.c_str());
+    } else {
+        ExamLayoutError rawLayoutError;
+        const ExamLayout rawLayout = reconstructExamLayout(rawReRead.lines, rawLayoutError);
+        std::fprintf(stderr,
+                     "RE-PARSE MEASUREMENT (raw circled page): lines=%zu, layout ok=%d code=%d, "
+                     "questions=%zu (%s)\n",
+                     rawReRead.lines.size(), rawLayoutError.ok() ? 1 : 0,
+                     static_cast<int>(rawLayoutError.code), rawLayout.questions.size(),
+                     rawLayoutError.ok() ? "" : rawLayoutError.message.c_str());
+    }
+
+    ExamCircleError inkError;
+    const cv::Mat studentInk = buildStudentInkMask(circled, layout, inkError);
+    EXPECT_TRUE(inkError.ok());
+    if (!inkError.ok()) {
+        std::fprintf(stderr, "RE-PARSE MEASUREMENT: buildStudentInkMask failed: %s\n",
+                     inkError.message.c_str());
+        return;
+    }
+    cv::Mat cleaned = circled.clone();
+    cleaned.setTo(cv::Scalar(255, 255, 255), studentInk);
+    const PageTextResult reRead = reader->read(cleaned);
+    if (!reRead.ok()) {
+        std::fprintf(stderr,
+                     "RE-PARSE MEASUREMENT (ink-erased page): PageTextReader FAILED "
+                     "(code %d): %s\n",
+                     static_cast<int>(reRead.error.code), reRead.error.message.c_str());
+    } else {
+        ExamLayoutError reLayoutError;
+        const ExamLayout reLayout = reconstructExamLayout(reRead.lines, reLayoutError);
+        std::fprintf(stderr,
+                     "RE-PARSE MEASUREMENT (ink-erased page): lines=%zu (plain=%zu), layout "
+                     "ok=%d code=%d, questions=%zu, trailing=%d\n",
+                     reRead.lines.size(), textResult.lines.size(), reLayoutError.ok() ? 1 : 0,
+                     static_cast<int>(reLayoutError.code), reLayout.questions.size(),
+                     reLayout.hasTrailingQuestion ? 1 : 0);
+        for (std::size_t questionIndex = 0; questionIndex < reLayout.questions.size();
+             ++questionIndex) {
+            const ExamQuestionLayout& question = reLayout.questions[questionIndex];
+            std::fprintf(stderr, "  re-parsed Câu %d options=%zu:", question.number,
+                         question.options.size());
+            for (const ExamOptionLayout& option : question.options) {
+                std::fprintf(stderr, " %c", option.letter);
+            }
+            std::fprintf(stderr, "\n");
+        }
+        if (!reLayoutError.ok()) {
+            std::fprintf(stderr, "  re-parse layout message: %s\n",
+                         reLayoutError.message.c_str());
+        }
     }
 }
 

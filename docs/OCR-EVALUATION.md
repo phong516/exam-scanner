@@ -111,12 +111,12 @@ headless-Edge render of the real sample exam
 Measured on that fixture (suites `recognition.detector`,
 `recognition.page_ocr`):
 
-- Detection: 63 text lines; 99.8% of text-ink rows and 98.8% of text-ink
-  pixels covered by boxes (1776 dark rows total, 283 ruled table-border
+- Detection: 65 text lines on the grayscale-AA fixture; 99.67% of text-ink
+  rows and 99.09% of text-ink pixels covered by boxes (ruled table-border
   rows excluded from the gate — a text detector should not box ruled
-  lines); grayscale input detects 64 lines with 63/64 boxes matching a
-  color box at IoU > 0.5 (parity tolerance, not equality: gray pixels are
-  replicated to RGB, slightly changing the model input).
+  lines); grayscale input detects 64 lines, all 64 IoU-matched to a color
+  box (par; gray pixels are replicated to RGB, slightly changing the model
+  input).
 - Recognition: all 8 "Câu N" stems (anchored match so "Câu 1" cannot be
   satisfied by "Câu 10"), exactly 8 option lines per letter A/B/C/D
   (32 total), the header block ("SỞ GD-ĐT QUẢNG NAM", "MÃ ĐỀ 301"), the
@@ -141,3 +141,58 @@ Measured on that fixture (suites `recognition.detector`,
   reliably on clean renders. Real photographed pages remain unmeasured
   (E4 calibration); dense-prose word errors do not affect grading, which
   depends only on layout structure and circled-option detection.
+
+## M8 E4 measurement (2026-12-28): synthetic circled-answer detection
+
+`detectCircledAnswers` (model-free, `src/recognition/src/
+exam_circle_detector.cpp`) consumes an `ExamLayout` plus a BGR page; the
+public `buildStudentInkMask(page, layout, error)` exposes the separated
+ink for reuse (identity, ink-aware re-OCR).
+
+Two fixture-fidelity findings drove the design:
+
+- **Subpixel anti-aliasing**: the initial screen-rendered fixture had
+  ClearType fringes (channel spread up to 180) on EVERY text edge —
+  135,593 colored-ink pixels page-wide, indistinguishable from pen ink
+  by any threshold. A photographed print has no such fringes, so the
+  renderer now passes `--disable-lcd-text` (grayscale AA): colored ink
+  dropped to 20,986 px, all at the deliberately navy-printed elements.
+  E1/E2/E3 measurements above are from the regenerated fixture (65
+  lines, 99.67% row / 99.09% pixel coverage, grayscale 64/64 IoU-matched;
+  OCR reads "Cau 1." without the circumflex, so the E3 marker parser
+  accepts both "câu" and the OCR variant "cau" — anchored line start,
+  digits, boundary — while wrong diacritics like "cầu" stay rejected).
+- **Colored print**: the sample exam prints question markers and option
+  letters in navy #1f4e9e (spread 127 — a colored-ink rule alone would
+  read every letter as student ink). Printed ink is therefore removed
+  per connected component: components inside option/marker boxes, or ≥
+  60% inside printed-glyph zones unless ring-like (≥ 8 annulus sectors
+  around a letter core, enclosing it — rings cross and merge with the
+  letters they surround). Ring evidence itself is annulus-only (ink
+  around the letter core in a construction region sized in line
+  heights), with layout-wide neighbour attribution so one option's
+  confident ring is never evidence for another.
+
+Measured (`recognition.exam_circles`, 13 cases; fixture end-to-end in
+`recognition.page_ocr`): 40-seed wobbly-ring sweep 0 failures, min
+ringCoverage 0.833; partial arcs 0.333 → Uncertain; double circles,
+stray strokes, distributed dashes (all sectors covered by disconnected
+marks - must not union into a ring: a confident ring requires the
+largest single component to cover ≥ 6 of 12 sectors), a full ring
+connected to a partial arc on a neighbouring option (neighbour
+attribution must not erase it - substantial excluded ink keeps the
+option Uncertain), and a compact ring wholly inside an option's
+container box (the ring-like exemption applies to every print rule) all
+→ Uncertain/their intended states; black pen → no evidence. End-to-end
+on the rendered fixture with deterministic blue rings around "BACDABCD":
+8/8 answers Circled at coverage 1.00, every other option NotCircled,
+zero uncertain questions.
+
+Known integration risk (recorded, not gated): on the circled page the
+first-pass OCR + layout can fail — a ring crossing a "Câu N" marker
+line (vertically-stacked options sit one line below their marker)
+corrupts that marker, and erasing student ink before re-OCR helps but
+does not fully repair it ("after Câu 1 found Câu 3"). Per the
+never-guess rule such pages go to operator review; E7 should surface
+them explicitly. Real photographed papers remain unmeasured and will
+recalibrate every E4 constant (pen colors, thresholds, ring sizes).

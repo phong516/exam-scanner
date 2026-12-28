@@ -22,20 +22,33 @@ bool isAsciiDigit(char character)
     return character >= '0' && character <= '9';
 }
 
-/// Case-insensitive match of the UTF-8 word "câu" at `at`: ASCII letters
-/// fold case and uppercase "Â" (0xC3 0x82) folds to "â" (0xC3 0xA2). The
-/// diacritic itself is strict: "Cau"/"CAU" (no circumflex) and "Cầu"
-/// (wrong diacritic) do not match.
-bool matchesCauAt(const std::string& text, std::size_t at)
+/// Case-insensitive match of the UTF-8 word "câu" at `at`, ASCII letters fold
+/// case and uppercase "Â" (0xC3 0x82) folds to "â" (0xC3 0xA2). The
+/// no-diacritic form "cau" also matches: OCR measurably drops the circumflex
+/// on marker lines (the E2 fixture read "Cau 1."), and the marker's meaning
+/// is carried by the line-start anchor plus the number token, not the
+/// diacritic. Other diacritics ("cầu", "cấu", "cậu") do not match.
+/// On match, `consumed` receives the prefix length in bytes (4 for "câu",
+/// 3 for "cau") so the caller advances exactly past the matched form.
+bool matchesCauAt(const std::string& text, std::size_t at, std::size_t& consumed)
 {
-    if (at + 4 > text.size()) {
+    if (at + 3 > text.size()) {
         return false;
     }
     const char first = text[at];
     if (first != 'c' && first != 'C') {
         return false;
     }
-    if (static_cast<unsigned char>(text[at + 1]) != 0xC3) {
+    const unsigned char second = static_cast<unsigned char>(text[at + 1]);
+    if (second == 'a' || second == 'A') {
+        const char third = text[at + 2];
+        if (third == 'u' || third == 'U') {
+            consumed = 3; // "cau": OCR dropped the circumflex
+            return true;
+        }
+        return false;
+    }
+    if (at + 4 > text.size() || second != 0xC3) {
         return false;
     }
     const unsigned char diacritic = static_cast<unsigned char>(text[at + 2]);
@@ -43,7 +56,11 @@ bool matchesCauAt(const std::string& text, std::size_t at)
         return false;
     }
     const char last = text[at + 3];
-    return last == 'u' || last == 'U';
+    if (last == 'u' || last == 'U') {
+        consumed = 4;
+        return true;
+    }
+    return false;
 }
 
 /// Whether a character may follow the question number: end-of-text, ASCII
@@ -71,10 +88,11 @@ bool parseQuestionMarker(const std::string& rawText, int& number)
     while (at < rawText.size() && isAsciiWhitespace(rawText[at])) {
         ++at;
     }
-    if (!matchesCauAt(rawText, at)) {
+    std::size_t consumed = 0;
+    if (!matchesCauAt(rawText, at, consumed)) {
         return false;
     }
-    at += 4;
+    at += consumed;
     while (at < rawText.size() && isAsciiWhitespace(rawText[at])) {
         ++at;
     }

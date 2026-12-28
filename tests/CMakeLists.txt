@@ -300,6 +300,29 @@ add_test(NAME recognition.exam_layout COMMAND test_recognition_exam_layout)
 
 # ---------------------------------------------------------------------------
 
+# M8 E4 (synthetic phase): colored-ink student-circle detection. Model-free:
+# synthetic exam pages generated in code (deterministic seeded LCG, no image
+# fixtures) exercise blue/purple rings, partial arcs, double marks, stray
+# strokes, black/low-spread ink, the trailing question and a ring sweep
+# (docs/EXAM-PAPER-SCANNING.md sections 3.3-3.4).
+add_executable(test_recognition_exam_circles
+    recognition/test_recognition_exam_circles.cpp
+)
+
+target_link_libraries(test_recognition_exam_circles
+    PRIVATE
+        exam_scanner::recognition
+        exam_scanner::warnings
+)
+
+target_include_directories(test_recognition_exam_circles
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
+)
+
+add_test(NAME recognition.exam_circles COMMAND test_recognition_exam_circles)
+
+# ---------------------------------------------------------------------------
+
 add_executable(test_recognition_pipeline
     recognition/test_pipeline.cpp
 )

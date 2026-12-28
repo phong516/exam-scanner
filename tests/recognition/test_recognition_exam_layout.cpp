@@ -526,16 +526,20 @@ EXAM_TEST_CASE(parsesMarkersWithDigitLeadingStems)
 }
 
 // 16. Malformed markers are rejected, not guessed: alphanumeric suffixes,
-// leading zeros, and the wrong/no diacritic.
+// leading zeros, wrong diacritics and malformed number tokens.
 EXAM_TEST_CASE(rejectsMalformedMarkers)
 {
     const std::string badMarkers[] = {
         "Câu 1a. alphanumeric suffix",
         "Câu 10x. alphanumeric suffix",
         "Câu 01. leading zero",
+        "Cau 01. leading zero, no diacritic form",
         "Câu 1234. four digits",
-        "Cau 5. no circumflex",
+        "Cau 1234. four digits, no diacritic form",
+        "Cauu 1. malformed prefix",
+        "Cau. 1. punctuation before the number",
         "Cầu 5. wrong diacritic",
+        "cấu 5. wrong diacritic",
         "câu hỏi. no number",
     };
     for (const std::string& marker : badMarkers) {
@@ -576,6 +580,49 @@ EXAM_TEST_CASE(acceptsUppercaseCircumflexMarker)
         return;
     }
     EXPECT_EQ(layout.questions[0].number, 5);
+}
+
+// 17b. The no-diacritic form "Cau N" is a marker: OCR measurably drops the
+// circumflex on marker lines (the E2 fixture read "Cau 1."), and the anchor
+// plus number token carry the meaning. Includes the no-space forms, whose
+// prefix length (3 bytes for "cau" vs 4 for "câu") must not corrupt the
+// digit parse ("Cau12" is question 12, not question 2).
+EXAM_TEST_CASE(acceptsMissingDiacriticMarker)
+{
+    const std::string markers[] = {
+        "Cau 1. Marker bị OCR mất dấu",
+        "CAU 2. Entirely uppercase, still no diacritic",
+        "Cau3. Single digit, no space either",
+        "Câu 4. Circumflex form still works",
+        "Câu 5. Two",
+        "Câu 6. Three",
+        "Câu 7. Four",
+        "Câu 8. Five",
+        "Câu 9. Six",
+        "Cau10. Two digits, no space",
+        "Cau11. Two digits, no space",
+        "Cau12. Two digits, no space",
+    };
+
+    PageLines page;
+    for (const std::string& marker : markers) {
+        page.row(marker);
+        page.row("A. option a");
+        page.row("B. option b");
+        page.row("C. option c");
+        page.row("D. option d");
+    }
+
+    ExamLayoutError error;
+    const ExamLayout layout = reconstructExamLayout(page.lines(), error);
+    EXPECT_TRUE(error.ok());
+    EXPECT_TRUE(layout.questions.size() == 12);
+    if (!error.ok() || layout.questions.size() != 12) {
+        return;
+    }
+    for (std::size_t index = 0; index < layout.questions.size(); ++index) {
+        EXPECT_EQ(layout.questions[index].number, static_cast<int>(index) + 1);
+    }
 }
 
 // 18. Prose references to other questions ("xem lại câu 2") are not markers:

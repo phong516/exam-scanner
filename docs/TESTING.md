@@ -103,16 +103,20 @@ ctest --test-dir out/build/<preset> -R core.version --output-on-failure
 | `capture.file_import` | `test_capture_file_import` | file enumeration, error paths, full pipeline from files |
 | `capture.camera_source` | `test_capture_camera_source` | camera listing and open-time error paths (no hardware required) |
 | `recognition.ocr` | `test_recognition_ocr` | VietOCR line recognition: exact fixture reads, ink-crop, blank/uniform images, malformed configs (needs the models; registered only when configured) |
-| `recognition.exam_layout` | `test_recognition_exam_layout` | M8 E3 layout reconstruction, model-free: marker/option parsing on synthetic pages (punctuation/case variance, anchored "Câu N" boundary, side-by-side options, noise lines) and every rejection rule (non-sequential numbers, missing/duplicate options, options before the first marker or above their marker, trailing-question rules) |
+| `recognition.exam_layout` | `test_recognition_exam_layout` | M8 E3 layout reconstruction, model-free: marker/option parsing on synthetic pages (punctuation/case variance, anchored "Câu N" boundary, side-by-side options, noise lines) and every rejection rule (non-sequential numbers, missing/duplicate options, options before the first marker or above their marker, trailing-question rules; markers accept the OCR "Cau" no-diacritic variant) |
+| `recognition.exam_circles` | `test_recognition_exam_circles` | M8 E4 circled-answer detection, model-free: colored-ink separation (blue/purple pens pass, black pen and blank pages produce nothing), construction-region geometry, wobbly-ring sweeps (40 seeds/colors/sizes), partial arcs → Uncertain, double circles → Uncertain, stray strokes → Uncertain, trailing-question handling, error paths |
 | `recognition.detector` | `test_recognition_detector` | M8 E1 det.onnx text-line detection: open/bad-input errors, blank page, and the exam-fixture gate — ≥ 40 lines, valid boxes, ≥ 95% text-ink row and ≥ 90% pixel coverage, grayscale-vs-color parity (needs the models; registered only when configured) |
-| `recognition.page_ocr` | `test_page_text_reader` | M8 E2 page text reader: detector boxes + VietOCR per line on the exam fixture — all "Câu 1–8" stems (anchored), header lines and pinned option texts with diacritics intact, exactly 8 option lines per letter A–D; plus the E3 end-to-end layout reconstruction (8 questions × A–D) (needs the models; registered only when configured) |
+| `recognition.page_ocr` | `test_page_text_reader` | M8 E2 page text reader: detector boxes + VietOCR per line on the exam fixture — all "Câu 1–8" stems (anchored), header lines and pinned option texts with diacritics intact, exactly 8 option lines per letter A–D; plus the E3 end-to-end layout reconstruction (8 questions × A–D) and the E4 end-to-end circled-answer detection (8/8 answers, no uncertain questions; ink-erasure re-parse recorded as a measurement) (needs the models; registered only when configured) |
 | `app.config`      | `test_app_config`      | the interim JSON exam-config loader: demo config round-trip, malformed JSON, key/layout incompatibilities |
 | `app.settings`   | `test_app_settings`    | INI-backed preferences: empty defaults, cross-instance round-trip, raw INI format, defaults after removal |
 | `exporter.csv`    | `test_exporter_csv`    | CSV export bytes: UTF-8 BOM, Vietnamese headers, RFC 4180 quoting, CRLF line endings, both error paths |
 
 The M8 exam fixture `tests/fixtures/exam/sample-exam-page.png` is a 2x-scale
 headless-Edge render of `samples/de-thi-hoa-10-hk1-2022-2023.md`, cropped to
-content. Regenerate after editing the sample with
+content, rendered with **grayscale anti-aliasing** (`--disable-lcd-text`):
+subpixel (ClearType) AA gives every text edge R≠G≠B fringes that no color
+threshold can separate from pen ink, while a photographed printed page has
+no such fringes. Regenerate after editing the sample with
 `scripts/render-exam-fixture.ps1` (needs only the preinstalled Edge); the
 expected strings pinned in `recognition.page_ocr` must be re-checked against
 the new render.

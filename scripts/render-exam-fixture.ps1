@@ -44,6 +44,10 @@ if (Test-Path $rawPng) { Remove-Item $rawPng }
 $edgeArgs = @(
     "--headless", "--disable-gpu",
     "--hide-scrollbars",
+    # Grayscale anti-aliasing: subpixel (ClearType) AA gives every text edge
+    # R!=G!=B fringes that would defeat colored-ink separation. A photographed
+    # printed page has no subpixel fringes, so the fixture must not either.
+    "--disable-lcd-text",
     "--force-device-scale-factor=$ScaleFactor",
     "--window-size=$ViewportWidth,$ViewportHeight",
     "--default-background-color=FFFFFFFF",
