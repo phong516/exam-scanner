@@ -42,6 +42,24 @@ QString configFromArguments(const QStringList& arguments)
     return QString();
 }
 
+/// Returns the VietOCR model directory: the `--models <dir>` option, or
+/// a `models` directory deployed next to the executable. Empty keeps
+/// manual identity entry (spec 4.2 without OCR).
+QString ocrModelsFromArguments(const QStringList& arguments)
+{
+    for (int i = 1; i < arguments.size(); ++i) {
+        if (arguments.at(i) == QStringLiteral("--models")) {
+            if (i + 1 < arguments.size()) {
+                return arguments.at(i + 1);
+            }
+            return QString();
+        }
+    }
+    const QString candidate =
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("models"));
+    return QFileInfo::exists(candidate) ? candidate : QString();
+}
+
 } // namespace
 
 int main(int argc, char* argv[])
@@ -78,7 +96,7 @@ int main(int argc, char* argv[])
 
     exam_scanner::ui::MainWindow window;
     exam_scanner::app::ScanController controller(window);
-    controller.start(config);
+    controller.start(config, ocrModelsFromArguments(QCoreApplication::arguments()));
 
     window.resize(1200, 800);
     window.show();

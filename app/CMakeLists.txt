@@ -48,8 +48,21 @@ target_link_libraries(ExamScanner
         exam_scanner::ui
         exam_scanner::session
         exam_scanner::capture_camera
+        exam_scanner::recognition_ocr
         exam_scanner_config
         Qt6::Widgets
         Qt6::Multimedia
         exam_scanner::warnings
+)
+
+# The app links the OCR recognizer (through session and explicitly):
+# Windows resolves DLLs from the executable's own directory before
+# System32, and the inbox System32 onnxruntime.dll would otherwise
+# shadow the matching runtime (the test suites do the same copy).
+find_package(ONNXRuntime REQUIRED)
+add_custom_command(TARGET ExamScanner POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${ONNXRuntime_ROOT}/bin/onnxruntime.dll"
+        "$<TARGET_FILE_DIR:ExamScanner>"
+    COMMENT "Copying onnxruntime.dll next to ExamScanner"
 )

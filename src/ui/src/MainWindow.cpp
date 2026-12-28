@@ -19,6 +19,7 @@
 #include <QPainter>
 #include <QPen>
 #include <QPolygonF>
+#include <QPushButton>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QString>
@@ -27,6 +28,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <cmath>
 #include <vector>
 
 namespace exam_scanner::ui {
@@ -293,6 +295,11 @@ void MainWindow::showStatus(int status)
                    .arg(lastCompletedName_.isEmpty() ? QStringLiteral("—")
                                                      : lastCompletedName_);
         break;
+    case ScanStatus::IdentityNeeded:
+        // Pipeline state, not a camera state: the camera keeps running.
+        parsed = ScanStatus::IdentityNeeded;
+        text = tr("Cần xác nhận thông tin học sinh");
+        break;
     default:
         return;
     }
@@ -424,6 +431,45 @@ void MainWindow::setCameraDevices(const QStringList& descriptions, const QString
 {
     cameraDescriptions_ = descriptions;
     cameraIds_ = ids;
+}
+
+void MainWindow::identityNeeded(int pageId, const QString& nameGuess,
+                                const QString& classGuess, double confidence)
+{
+    Q_UNUSED(pageId);
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Xác nhận thông tin học sinh"));
+    auto* layout = new QVBoxLayout(&dialog);
+
+    auto* hint = new QLabel(
+        tr("Không đọc được thông tin học sinh đủ tin cậy (độ tin cậy: %1%).\n"
+           "Vui lòng kiểm tra và sửa thông tin trên tờ bài.")
+            .arg(std::lround(confidence * 100.0)),
+        &dialog);
+    layout->addWidget(hint);
+
+    auto* nameEdit = new QLineEdit(nameGuess, &dialog);
+    nameEdit->setPlaceholderText(tr("Tên học sinh"));
+    layout->addWidget(nameEdit);
+
+    auto* classEdit = new QLineEdit(classGuess, &dialog);
+    classEdit->setPlaceholderText(tr("Lớp"));
+    layout->addWidget(classEdit);
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
+                                         &dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("Xác nhận"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Hủy"));
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+
+    if (dialog.exec() == QDialog::Accepted) {
+        emit identityConfirmed(nameEdit->text().trimmed(), classEdit->text().trimmed());
+    } else {
+        // The operator aborts this sheet; it must be removed from view.
+        emit identityCancelled();
+    }
 }
 
 void MainWindow::showAboutDialog()

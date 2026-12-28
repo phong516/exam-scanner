@@ -38,6 +38,10 @@ ScanController::ScanController(ui::MainWindow& window, QObject* parent)
             this, &ScanController::onExamConfigOpenRequested);
     connect(window_, &ui::MainWindow::studentIdentityChanged,
             this, &ScanController::onStudentIdentityChanged);
+    connect(window_, &ui::MainWindow::identityConfirmed,
+            this, &ScanController::onIdentityConfirmed);
+    connect(window_, &ui::MainWindow::identityCancelled,
+            this, &ScanController::onIdentityCancelled);
     connect(window_, &ui::MainWindow::exportResultsRequested,
             this, &ScanController::onExportResultsRequested);
 }
@@ -65,6 +69,10 @@ void ScanController::ensureWorker()
             &ScanController::onStudentReady, Qt::QueuedConnection);
     connect(worker_, &PipelineWorker::sessionReset, this,
             &ScanController::onSessionReset, Qt::QueuedConnection);
+    connect(worker_, &PipelineWorker::identityNeeded, window_,
+            &ui::MainWindow::identityNeeded, Qt::QueuedConnection);
+    connect(worker_, &PipelineWorker::ocrUnavailable, this,
+            &ScanController::onOcrUnavailable, Qt::QueuedConnection);
     connect(worker_, &PipelineWorker::cameraExhausted, this,
             &ScanController::onCameraExhausted, Qt::QueuedConnection);
     connect(worker_, &PipelineWorker::configError, this,
@@ -77,10 +85,15 @@ void ScanController::ensureWorker()
     thread_->start();
 }
 
-void ScanController::start(const std::optional<ExamConfig>& config)
+void ScanController::start(const std::optional<ExamConfig>& config,
+                           const QString& ocrModelDirectory)
 {
     ensureWorker();
     worker_->setStudentIdentity(identityName_, identityClass_);
+    worker_->setOcrModelDirectory(ocrModelDirectory);
+    // Queued in order: the models load (worker thread, ~1 s) before the
+    // session is built, so the first frame is already in OCR mode.
+    QMetaObject::invokeMethod(worker_, "initOcr", Qt::QueuedConnection);
 
     if (config) {
         config_ = *config;
@@ -252,6 +265,30 @@ void ScanController::onSessionReset(const QString& examCode, int questionCount)
 {
     window_->setExamInfo(examCode, questionCount);
     window_->sessionReset();
+}
+
+void ScanController::onIdentityConfirmed(const QString& name, const QString& className)
+{
+    if (worker_ != nullptr) {
+        QMetaObject::invokeMethod(worker_, "confirmIdentity", Qt::QueuedConnection,
+                                  Q_ARG(QString, name), Q_ARG(QString, className));
+    }
+}
+
+void ScanController::onIdentityCancelled()
+{
+    if (worker_ != nullptr) {
+        QMetaObject::invokeMethod(worker_, "dropPendingPage", Qt::QueuedConnection);
+    }
+}
+
+void ScanController::onOcrUnavailable(const QString& message)
+{
+    QMessageBox::warning(
+        window_, tr("Nhận dạng ký tự"),
+        tr("Không nạp được mô hình nhận dạng ký tự — thông tin học sinh "
+           "sẽ được nhập thủ công.")
+            + QStringLiteral("\n\n") + message);
 }
 
 } // namespace exam_scanner::app

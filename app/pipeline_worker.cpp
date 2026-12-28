@@ -2,6 +2,7 @@
 
 #include <exam_scanner/capture/camera_source.hpp>
 #include <exam_scanner/capture/sheet_image_source.hpp>
+#include <exam_scanner/recognition/vietocr_text_recognizer.hpp>
 #include <exam_scanner/session/scan_session.hpp>
 #include <exam_scanner/ui/MainWindow.hpp>
 
@@ -35,6 +36,11 @@ int statusFor(session::ScanOutcome::Kind kind)
         return static_cast<int>(ui::ScanStatus::RecognitionFailed);
     case session::ScanOutcome::Kind::StudentCompleted:
         return static_cast<int>(ui::ScanStatus::StudentCompleted);
+    case session::ScanOutcome::Kind::IdentityNeeded:
+        return static_cast<int>(ui::ScanStatus::IdentityNeeded);
+    case session::ScanOutcome::Kind::NoPendingPage:
+        // A confirmation raced a replaced page: nothing to show.
+        return static_cast<int>(ui::ScanStatus::PaperInProgress);
     }
     return static_cast<int>(ui::ScanStatus::Idle);
 }
@@ -69,6 +75,70 @@ void PipelineWorker::setStudentIdentity(const QString& name, const QString& clas
     studentClass_ = className.toStdString();
 }
 
+void PipelineWorker::setOcrModelDirectory(const QString& directory)
+{
+    std::lock_guard<std::mutex> lock(ocrMutex_);
+    ocrModelDirectory_ = directory;
+}
+
+void PipelineWorker::initOcr()
+{
+    if (stopping_.load()) {
+        return;
+    }
+    std::string directory;
+    {
+        std::lock_guard<std::mutex> lock(ocrMutex_);
+        directory = ocrModelDirectory_.toStdString();
+    }
+    if (directory.empty()) {
+        // No models configured: manual identity mode.
+        return;
+    }
+
+    recognition::OcrError error;
+    std::shared_ptr<const recognition::VietOcrTextRecognizer> loaded =
+        recognition::VietOcrTextRecognizer::open(directory, error);
+    if (!loaded) {
+        emit ocrUnavailable(QString::fromStdString(error.message));
+        return;
+    }
+    ocr_ = std::move(loaded);
+    // The session picks the recognizer up on its next (re)build; rebuild
+    // now so it is effective immediately.
+    if (session_ && activeConfig_) {
+        try {
+            auto fresh = std::make_unique<session::ScanSession>(activeConfig_->key,
+                                                                activeConfig_->layout);
+            fresh->setIdentityRecognizer(ocr_);
+            session_ = std::move(fresh);
+        } catch (const std::exception& exception) {
+            emit configError(QString::fromUtf8(exception.what()));
+        }
+    }
+}
+
+void PipelineWorker::confirmIdentity(const QString& name, const QString& className)
+{
+    if (stopping_.load() || !session_) {
+        return;
+    }
+    session::StudentIdentity identity{name.toStdString(), className.toStdString()};
+    const session::ScanOutcome outcome = session_->confirmIdentity(identity);
+    emit statusReady(statusFor(outcome.kind));
+    if (outcome.kind == session::ScanOutcome::Kind::StudentCompleted) {
+        emit studentReady(outcome.student);
+    }
+}
+
+void PipelineWorker::dropPendingPage()
+{
+    if (stopping_.load() || !session_) {
+        return;
+    }
+    session_->dropPendingPage();
+}
+
 void PipelineWorker::applyConfig()
 {
     if (stopping_.load()) {
@@ -95,6 +165,9 @@ void PipelineWorker::applyConfig()
     try {
         auto rebuilt =
             std::make_unique<session::ScanSession>(config->key, config->layout);
+        if (ocr_) {
+            rebuilt->setIdentityRecognizer(ocr_);
+        }
         session_ = std::move(rebuilt);
         activeConfig_ = std::move(config);
         emitSessionReset();
@@ -119,6 +192,9 @@ void PipelineWorker::newSession()
     try {
         auto fresh = std::make_unique<session::ScanSession>(activeConfig_->key,
                                                             activeConfig_->layout);
+        if (ocr_) {
+            fresh->setIdentityRecognizer(ocr_);
+        }
         session_ = std::move(fresh);
         emitSessionReset();
     } catch (const std::exception& exception) {
@@ -301,8 +377,11 @@ void PipelineWorker::processFrame(const capture::RawImage& frame)
         studentClass = studentClass_;
     }
 
-    const session::ScanOutcome outcome =
-        session_->processFrame(frame.image, studentName, studentClass);
+    // OCR identity mode reads the student info from the page itself
+    // (spec 4.2); without the models the operator's fields supply it.
+    const session::ScanOutcome outcome = ocr_
+        ? session_->processFrame(frame.image)
+        : session_->processFrame(frame.image, studentName, studentClass);
 
     const bool paperDetected =
         outcome.kind != session::ScanOutcome::Kind::PreprocessFailed;
@@ -327,6 +406,12 @@ void PipelineWorker::processFrame(const capture::RawImage& frame)
 
     emit frameReady(ownedPreview, corners, paperDetected, pageAccepted);
     emit statusReady(statusFor(outcome.kind));
+    if (outcome.kind == session::ScanOutcome::Kind::IdentityNeeded) {
+        emit identityNeeded(outcome.pageId,
+                            QString::fromStdString(outcome.identityGuess.name),
+                            QString::fromStdString(outcome.identityGuess.className),
+                            outcome.identityConfidence);
+    }
     if (outcome.kind == session::ScanOutcome::Kind::StudentCompleted) {
         emit studentReady(outcome.student);
     }

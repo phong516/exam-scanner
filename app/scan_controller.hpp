@@ -36,7 +36,9 @@ public:
 
     /// Starts the pipeline thread, applies `config` (if any), pushes the
     /// exam info to the window and enumerates cameras for the UI.
-    void start(const std::optional<ExamConfig>& config);
+    /// `ocrModelDirectory` enables OCR identity (spec 4.2) when it points
+    /// at the VietOCR models; empty keeps manual identity entry.
+    void start(const std::optional<ExamConfig>& config, const QString& ocrModelDirectory);
 
     /// Loads an exam configuration file on the UI thread and, on success,
     /// pushes it to the window and applies it on the worker. On failure a
@@ -67,6 +69,14 @@ private slots:
     /// and clear the results only now, so completions still in flight
     /// cannot land in the new session.
     void onSessionReset(const QString& examCode, int questionCount);
+    /// The operator confirmed (or corrected) the identity the OCR was
+    /// not confident about.
+    void onIdentityConfirmed(const QString& name, const QString& className);
+    /// The operator cancelled the identity confirmation.
+    void onIdentityCancelled();
+    /// The VietOCR models could not be loaded; identity entry stays
+    /// manual (the fields are always visible).
+    void onOcrUnavailable(const QString& message);
 
 private:
     void ensureWorker();

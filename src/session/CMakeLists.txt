@@ -30,5 +30,10 @@ target_link_libraries(exam_scanner_session
         opencv_core
         opencv_imgproc
     PRIVATE
+        # The identity flow (M6) calls the VietOCR recognizer from the
+        # implementation only; the public header forward-declares it, so
+        # this stays PRIVATE, but it still propagates to consumers for
+        # linking (static library LINK_ONLY).
+        exam_scanner::recognition_ocr
         exam_scanner::warnings
 )

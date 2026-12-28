@@ -23,6 +23,10 @@ class CameraSource;
 struct RawImage;
 } // namespace exam_scanner::capture
 
+namespace exam_scanner::recognition {
+class VietOcrTextRecognizer;
+} // namespace exam_scanner::recognition
+
 namespace exam_scanner::session {
 class ScanSession;
 } // namespace exam_scanner::session
@@ -63,6 +67,11 @@ public:
     /// Thread-safe; called from the controller when the operator types.
     void setStudentIdentity(const QString& name, const QString& className);
 
+    /// Stores the OCR model directory for the next initOcr() call
+    /// (model loading blocks for ~1 s, so it happens on the worker
+    /// thread). Empty disables OCR identity mode. Thread-safe.
+    void setOcrModelDirectory(const QString& directory);
+
 public slots:
     /// Rebuilds the ScanSession from the pending configuration on the
     /// worker thread. A construction failure (defensive: the loader
@@ -96,6 +105,20 @@ public slots:
     /// stopped() so the controller can quit and join the thread.
     void stop();
 
+    /// Loads the VietOCR models from the stored directory and switches
+    /// the session into OCR identity mode (spec 4.2). A failure emits
+    /// ocrUnavailable() and the pipeline falls back to the manual
+    /// identity fields.
+    void initOcr();
+
+    /// OCR mode: grades the pending page with the operator-confirmed
+    /// identity.
+    void confirmIdentity(const QString& name, const QString& className);
+
+    /// OCR mode: drops the pending page (the operator cancelled the
+    /// confirmation and will remove the sheet).
+    void dropPendingPage();
+
 signals:
     /// Latest preview frame (RGB) with the four paper corners normalized
     /// to [0,1] in TL, TR, BR, BL order (zeroed when !paperDetected).
@@ -125,6 +148,15 @@ signals:
     /// previous session cannot land in the new one.
     void sessionReset(const QString& examCode, int questionCount);
 
+    /// OCR mode: a new page's student info was read but not confidently
+    /// enough (spec 4.2); the operator must confirm or correct it.
+    void identityNeeded(int pageId, const QString& nameGuess, const QString& classGuess,
+                        double confidence);
+
+    /// OCR mode: the models could not be loaded; the pipeline falls
+    /// back to the manual identity fields.
+    void ocrUnavailable(const QString& message);
+
     /// Emitted by stop() after the camera and session were released.
     void stopped();
 
@@ -150,6 +182,10 @@ private:
     std::mutex identityMutex_;
     std::string studentName_;
     std::string studentClass_;
+
+    std::mutex ocrMutex_;
+    QString ocrModelDirectory_;
+    std::shared_ptr<const recognition::VietOcrTextRecognizer> ocr_;
 
     std::uint64_t generation_ = 0;
     bool paused_ = false;

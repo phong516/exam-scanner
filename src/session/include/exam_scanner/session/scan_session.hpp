@@ -10,7 +10,12 @@
 #include <opencv2/core.hpp>
 
 #include <array>
+#include <memory>
 #include <string>
+
+namespace exam_scanner::recognition {
+class VietOcrTextRecognizer;
+}
 
 namespace exam_scanner::session {
 
@@ -19,6 +24,13 @@ namespace exam_scanner::session {
 struct PaperCorner {
     float x = 0.0f;
     float y = 0.0f;
+};
+
+/// Identity of one student as carried through the workflow (spec 4.2).
+/// UTF-8; the class field is the short class name, e.g. "12A1".
+struct StudentIdentity {
+    std::string name;
+    std::string className;
 };
 
 /// Outcome of feeding one camera/import frame into the session.
@@ -35,9 +47,18 @@ struct ScanOutcome {
         PreprocessFailed,
         /// The page was new but its marks could not be recognized.
         RecognitionFailed,
-        /// A new page was preprocessed, recognized and graded; the
-        /// student result is attached and the page is now processed.
+        /// A new page was preprocessed and graded; the student result is
+        /// attached and the page is now processed.
         StudentCompleted,
+        /// OCR mode: a new page arrived whose student info could not be
+        /// read confidently enough (spec 4.2). The best guesses are in
+        /// identityGuess/identityConfidence; the page waits for the
+        /// operator, who must confirm or correct it via confirmIdentity().
+        /// Presenting a different page replaces the pending one.
+        IdentityNeeded,
+        /// confirmIdentity()/dropPendingPage() was called with no page
+        /// waiting for the operator.
+        NoPendingPage,
     };
 
     Kind kind = Kind::PageInProgress;
@@ -50,6 +71,13 @@ struct ScanOutcome {
     /// (zeroed for PreprocessFailed). Intended for drawing the paper
     /// border in the UI (spec 4.3).
     std::array<PaperCorner, 4> paperCorners{};
+    /// OCR mode only: best-effort student identity read from the page's
+    /// student-info boxes, populated for IdentityNeeded (and for
+    /// StudentCompleted when OCR supplied the identity).
+    StudentIdentity identityGuess;
+    /// OCR mode only: the smaller of the name/class recognition
+    /// confidences (0..1); 0 when no OCR ran.
+    double identityConfidence = 0.0;
     /// English diagnostic for the failure kinds.
     std::string message;
 };
@@ -66,8 +94,17 @@ struct ScanOutcome {
 /// from the layout's page aspect ratio.
 ///
 /// Scope: single-page sheets — every new page completes one student.
-/// Multi-page students and student-identity OCR are later milestones;
-/// until then the caller supplies the student identity per frame.
+///
+/// Identity (spec 4.2) comes in two modes:
+/// - Manual (default): the caller supplies the student identity per
+///   frame via the three-argument processFrame().
+/// - OCR: after setIdentityRecognizer(), the one-argument processFrame()
+///   reads the student-info boxes of every NEW page (never repeated for
+///   the same page). Identity that is confidently read completes the
+///   student automatically; anything less is returned as IdentityNeeded
+///   and the page waits for the operator to confirm or correct it via
+///   confirmIdentity() (spec 4.2: uncertain identity must not start
+///   scanning on its own).
 ///
 /// The raw frame is a cv::Mat by design: session sits below the cv::Mat
 /// boundary with capture/imaging/recognition. The UI layer consumes
@@ -80,21 +117,74 @@ public:
     /// problems are reported through ScanOutcome instead).
     ScanSession(core::AnswerKey answerKey, imaging::SheetLayout layout);
 
-    /// Runs one raw frame through the whole pipeline and reports what
-    /// happened. Deterministic; never throws for expected failures.
+    /// Manual identity mode: runs one raw frame through the whole
+    /// pipeline with a caller-supplied identity. Deterministic; never
+    /// throws for expected failures.
     ScanOutcome processFrame(const cv::Mat& rawFrame,
                              const std::string& studentName,
                              const std::string& className);
 
+    /// OCR identity mode: the student identity is read from the page's
+    /// student-info boxes. Requires setIdentityRecognizer(); without one
+    /// every new page reports PreprocessFailed-style misconfiguration
+    /// through `message` (a missing recognizer is a setup error caught
+    /// per frame, not an exception). OCR runs only when a new page must
+    /// be identified (spec 4.2), never per repeated frame.
+    ScanOutcome processFrame(const cv::Mat& rawFrame);
+
+    /// Enables OCR identity mode. `identityMinConfidence` is the smaller
+    /// of the name/class confidences that still auto-completes a student
+    /// (0..1). Measured through the full simulated-camera pipeline:
+    /// cleanly legible printed identity reads at ~0.83, a one-character
+    /// misread lands at 0.69 and unreadable scribbles at ~0.17, so the
+    /// default 0.75 accepts clearly legible identity while routing
+    /// borderline reads to the operator (spec 4.2). Provisional pending
+    /// real-handwriting measurement.
+    /// Pass nullptr to return to manual identity mode.
+    void setIdentityRecognizer(
+        std::shared_ptr<const recognition::VietOcrTextRecognizer> recognizer,
+        double identityMinConfidence = 0.75);
+
+    /// OCR mode: grades the page waiting for the operator with the
+    /// confirmed (possibly corrected) identity and completes the student.
+    /// Returns NoPendingPage when nothing is pending. The pending page is
+    /// released afterwards either way.
+    ScanOutcome confirmIdentity(const StudentIdentity& identity);
+
+    /// OCR mode: drops the page waiting for the operator (the operator
+    /// cancels the dialog or removes the sheet). Returns NoPendingPage
+    /// when nothing is pending.
+    ScanOutcome dropPendingPage();
+
     /// Number of students completed so far in this session.
     int completedCount() const noexcept { return completed_; }
 
+    /// OCR mode: whether a page is currently waiting for the operator.
+    bool hasPendingPage() const noexcept { return hasPending_; }
+
 private:
+    /// Shared completion path: recognizes the marks of `deskewed` and
+    /// grades them under `identity`, archiving `pageId` on success. Fills
+    /// `outcome` in place so the caller's frame data (paper corners,
+    /// identity guesses) survives.
+    void completePage(const cv::Mat& deskewed, int pageId,
+                      const StudentIdentity& identity, ScanOutcome& outcome);
+    /// OCR mode: reads the student-info boxes of `deskewed`.
+    void readIdentity(const cv::Mat& deskewed, StudentIdentity& identity,
+                      double& confidence) const;
+    void clearPending() noexcept;
+
     core::AnswerKey answerKey_;
     imaging::SheetLayout layout_;
     imaging::SheetPreprocessor preprocessor_;
     imaging::PageTracker tracker_;
     recognition::GeometryBubbleRecognizer recognizer_;
+    std::shared_ptr<const recognition::VietOcrTextRecognizer> identityOcr_;
+    double identityMinConfidence_ = 0.75;
+    /// Deskewed page waiting for identity confirmation (OCR mode).
+    cv::Mat pendingDeskewed_;
+    int pendingPageId_ = 0;
+    bool hasPending_ = false;
     int completed_ = 0;
 };
 

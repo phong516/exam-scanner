@@ -38,6 +38,7 @@ enum class ScanStatus {
     RecognitionFailed,
     StudentCompleted,
     OpeningCamera,
+    IdentityNeeded,
 };
 
 class PreviewWidget;
@@ -100,6 +101,14 @@ public slots:
     /// back through cameraSelectRequested().
     void setCameraDevices(const QStringList& descriptions, const QStringList& ids);
 
+    /// OCR mode: the pipeline read a new page's student info but is not
+    /// confident enough (spec 4.2). Shows a modal dialog prefilled with
+    /// the OCR guesses; the operator confirms or corrects the identity
+    /// (identityConfirmed) or cancels (identityCancelled, the sheet must
+    /// then be removed).
+    void identityNeeded(int pageId, const QString& nameGuess, const QString& classGuess,
+                        double confidence);
+
 signals:
     /// The operator picked a camera in the "Chọn camera" dialog.
     void cameraSelectRequested(const QString& deviceId);
@@ -118,6 +127,12 @@ signals:
     void examConfigOpenRequested(const QString& filePath);
     /// Either student identity field changed.
     void studentIdentityChanged(const QString& name, const QString& className);
+    /// The operator confirmed (possibly corrected) the identity the
+    /// pipeline was not confident about.
+    void identityConfirmed(const QString& name, const QString& className);
+    /// The operator cancelled the identity confirmation; the pipeline
+    /// drops the pending page (the sheet must be removed).
+    void identityCancelled();
     /// "Tệp > Xuất kết quả" was triggered (placeholder until M7).
     void exportResultsRequested();
 

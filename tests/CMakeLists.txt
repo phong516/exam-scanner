@@ -197,6 +197,18 @@ target_link_libraries(test_imaging_page_tracker
 add_test(NAME imaging.page_tracker COMMAND test_imaging_page_tracker)
 
 # ---------------------------------------------------------------------------
+# The OCR-backed suites (session.scan, recognition.ocr) link ONNX Runtime.
+# Windows resolves DLLs from the executable's own directory before
+# System32; some installations ship an older inbox onnxruntime.dll in
+# System32 (1.17.1 on the development machine) that would otherwise
+# shadow the PATH entries set below. Both suites copy the matching
+# runtime DLL next to their executables.
+set(EXAM_SCANNER_ONNXRUNTIME_DLL "${ONNXRuntime_ROOT}/bin/onnxruntime.dll")
+if(NOT EXISTS "${EXAM_SCANNER_ONNXRUNTIME_DLL}")
+    set(EXAM_SCANNER_ONNXRUNTIME_DLL "${ONNXRuntime_ROOT}/lib/onnxruntime.dll")
+endif()
+
+# ---------------------------------------------------------------------------
 
 add_executable(test_session_scan
     session/test_scan_session.cpp
@@ -206,10 +218,27 @@ target_link_libraries(test_session_scan
     PRIVATE
         exam_scanner_test_sheet_support
         exam_scanner::session
+        exam_scanner::recognition_ocr
+        opencv_imgcodecs
         exam_scanner::warnings
 )
 
-add_test(NAME session.scan COMMAND test_session_scan)
+add_test(NAME session.scan COMMAND test_session_scan
+    "${EXAM_SCANNER_VIETOCR_MODELS}" "${CMAKE_SOURCE_DIR}/tests/fixtures/ocr")
+
+set_tests_properties(session.scan PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:C:/Users/phong/exam-scanner-deps/onnxruntime/bin"
+)
+
+# The session suite links the OCR recognizer, so it needs the same
+# onnxruntime.dll copy next to the executable (the inbox System32 copy
+# would otherwise shadow it; see the recognition.ocr block below).
+add_custom_command(TARGET test_session_scan POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${EXAM_SCANNER_ONNXRUNTIME_DLL}"
+        "$<TARGET_FILE_DIR:test_session_scan>"
+    COMMENT "Copying onnxruntime.dll next to test_session_scan"
+)
 
 # ---------------------------------------------------------------------------
 
@@ -343,15 +372,6 @@ add_test(NAME recognition.ocr COMMAND test_recognition_ocr
 set_tests_properties(recognition.ocr PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:C:/Users/phong/exam-scanner-deps/onnxruntime/bin"
 )
-
-# Windows resolves DLLs from the executable's own directory before System32;
-# some installations ship an older inbox onnxruntime.dll in System32 (1.17.1
-# on the development machine) that would otherwise shadow the PATH entry
-# above. Copy the matching runtime DLL next to the test executable.
-set(EXAM_SCANNER_ONNXRUNTIME_DLL "${ONNXRuntime_ROOT}/bin/onnxruntime.dll")
-if(NOT EXISTS "${EXAM_SCANNER_ONNXRUNTIME_DLL}")
-    set(EXAM_SCANNER_ONNXRUNTIME_DLL "${ONNXRuntime_ROOT}/lib/onnxruntime.dll")
-endif()
 
 add_custom_command(TARGET test_recognition_ocr POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
