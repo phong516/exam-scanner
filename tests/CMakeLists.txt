@@ -279,6 +279,27 @@ add_test(NAME recognition.classifier COMMAND test_recognition_classifier)
 
 # ---------------------------------------------------------------------------
 
+# M8 E3: exam layout reconstruction. Model-free: parses recognized
+# PageTextLine vectors into questions and options with strict sanity rules
+# (docs/EXAM-PAPER-SCANNING.md section 3.2).
+add_executable(test_recognition_exam_layout
+    recognition/test_recognition_exam_layout.cpp
+)
+
+target_link_libraries(test_recognition_exam_layout
+    PRIVATE
+        exam_scanner::recognition
+        exam_scanner::warnings
+)
+
+target_include_directories(test_recognition_exam_layout
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
+)
+
+add_test(NAME recognition.exam_layout COMMAND test_recognition_exam_layout)
+
+# ---------------------------------------------------------------------------
+
 add_executable(test_recognition_pipeline
     recognition/test_pipeline.cpp
 )

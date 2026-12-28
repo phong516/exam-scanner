@@ -6,6 +6,7 @@
 // E2 gate checks the recognized exam fixture for pinned Vietnamese strings
 // (diacritics intact), ignoring whitespace differences.
 
+#include <exam_scanner/recognition/exam_layout.hpp>
 #include <exam_scanner/recognition/page_text_reader.hpp>
 
 #include "TestMacros.hpp"
@@ -21,10 +22,15 @@
 #include <string>
 #include <vector>
 
+using exam_scanner::recognition::ExamLayout;
+using exam_scanner::recognition::ExamLayoutError;
+using exam_scanner::recognition::ExamOptionLayout;
+using exam_scanner::recognition::ExamQuestionLayout;
 using exam_scanner::recognition::OcrError;
 using exam_scanner::recognition::PageTextLine;
 using exam_scanner::recognition::PageTextReader;
 using exam_scanner::recognition::PageTextResult;
+using exam_scanner::recognition::reconstructExamLayout;
 
 namespace {
 
@@ -268,6 +274,106 @@ EXAM_TEST_CASE(readsExamFixtureWithDiacriticsIntact)
     EXPECT_TRUE(optionCounts[2] == 8);
     EXPECT_TRUE(optionCounts[3] == 8);
     EXPECT_TRUE(optionLines == 32);
+}
+
+// M8 E3 end-to-end: the recognized fixture lines reconstruct into the exam's
+// question/option structure (8 questions numbered 1..8, A-D each, options
+// below their question on the page).
+EXAM_TEST_CASE(layoutReconstructionOnExamFixture)
+{
+    const PageTextReader* reader = validReader();
+    if (reader == nullptr) {
+        return;
+    }
+
+    const std::string path = gFixtureDirectory + "/sample-exam-page.png";
+    const cv::Mat page = cv::imread(path, cv::IMREAD_COLOR);
+    EXPECT_TRUE(!page.empty());
+    if (page.empty()) {
+        std::fprintf(stderr, "cannot read fixture '%s'\n", path.c_str());
+        return;
+    }
+
+    const PageTextResult result = reader->read(page);
+    EXPECT_TRUE(result.ok());
+    if (!result.ok()) {
+        std::fprintf(stderr, "page read failed (code %d): %s\n",
+                     static_cast<int>(result.error.code), result.error.message.c_str());
+        return;
+    }
+
+    ExamLayoutError layoutError;
+    const ExamLayout layout = reconstructExamLayout(result.lines, layoutError);
+
+    const auto printLayout = [&]() {
+        std::fprintf(stderr, "layout reconstruction (code %d): %s\n",
+                     static_cast<int>(layoutError.code), layoutError.message.c_str());
+        for (const ExamQuestionLayout& question : layout.questions) {
+            std::fprintf(stderr, "  Câu %d marker=(%d,%d %dx%d) options=%zu\n",
+                         question.number, question.box.x, question.box.y, question.box.width,
+                         question.box.height, question.options.size());
+            for (const ExamOptionLayout& option : question.options) {
+                std::fprintf(stderr, "    %c (%d,%d %dx%d) text=\"%s\"\n", option.letter,
+                             option.box.x, option.box.y, option.box.width, option.box.height,
+                             option.text.c_str());
+            }
+        }
+        if (layout.hasTrailingQuestion) {
+            std::fprintf(stderr, "  trailing Câu %d options=%zu\n", layout.trailing.number,
+                         layout.trailing.options.size());
+            for (const ExamOptionLayout& option : layout.trailing.options) {
+                std::fprintf(stderr, "    %c (%d,%d %dx%d) text=\"%s\"\n", option.letter,
+                             option.box.x, option.box.y, option.box.width, option.box.height,
+                             option.text.c_str());
+            }
+        }
+    };
+
+    const bool hasEightQuestions = layout.questions.size() == 8;
+    if (!layoutError.ok() || !hasEightQuestions || layout.hasTrailingQuestion) {
+        printLayout();
+    }
+    EXPECT_TRUE(layoutError.ok());
+    EXPECT_TRUE(hasEightQuestions);
+    EXPECT_TRUE(!layout.hasTrailingQuestion);
+    if (!layoutError.ok() || !hasEightQuestions) {
+        return;
+    }
+
+    const char expectedLetters[] = {'A', 'B', 'C', 'D'};
+    bool printed = false;
+    for (std::size_t questionIndex = 0; questionIndex < layout.questions.size();
+         ++questionIndex) {
+        const ExamQuestionLayout& question = layout.questions[questionIndex];
+        const int expectedNumber = static_cast<int>(questionIndex) + 1;
+        const bool numberMatches = question.number == expectedNumber;
+        const bool fourOptions = question.options.size() == 4;
+        bool lettersInOrder = fourOptions;
+        bool optionsBelowMarker = fourOptions;
+        bool optionsInsidePage = fourOptions;
+        if (fourOptions) {
+            for (int optionIndex = 0; optionIndex < 4; ++optionIndex) {
+                const ExamOptionLayout& option =
+                    question.options[static_cast<std::size_t>(optionIndex)];
+                lettersInOrder = lettersInOrder && option.letter == expectedLetters[optionIndex];
+                optionsBelowMarker = optionsBelowMarker && option.box.y >= question.box.y;
+                optionsInsidePage = optionsInsidePage && option.box.x >= 0 && option.box.y >= 0
+                    && option.box.x + option.box.width <= page.cols
+                    && option.box.y + option.box.height <= page.rows;
+            }
+        }
+        if ((!numberMatches || !fourOptions || !lettersInOrder || !optionsBelowMarker
+             || !optionsInsidePage)
+            && !printed) {
+            printLayout();
+            printed = true;
+        }
+        EXPECT_TRUE(numberMatches);
+        EXPECT_TRUE(fourOptions);
+        EXPECT_TRUE(lettersInOrder);
+        EXPECT_TRUE(optionsBelowMarker);
+        EXPECT_TRUE(optionsInsidePage);
+    }
 }
 
 int main(int argc, char** argv)

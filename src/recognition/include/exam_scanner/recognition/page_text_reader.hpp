@@ -1,5 +1,6 @@
 #pragma once
 
+#include <exam_scanner/recognition/page_text_line.hpp>
 #include <exam_scanner/recognition/vietocr_text_recognizer.hpp>
 
 #include <opencv2/core.hpp>
@@ -9,16 +10,6 @@
 #include <vector>
 
 namespace exam_scanner::recognition {
-
-/// One recognized text line on a page.
-struct PageTextLine {
-    cv::Rect box;
-    /// Recognized UTF-8 text. Empty when the crop has no ink (the recognizer's
-    /// blank-crop convention, reported as ok()).
-    std::string text;
-    /// Mean VietOCR token probability for the line (zero for empty text).
-    double confidence = 0.0;
-};
 
 /// Result of reading one page. `lines` is empty on failure.
 struct PageTextResult {
