@@ -4,11 +4,13 @@
 #include "sound.hpp"
 
 #include <exam_scanner/capture/camera_source.hpp>
+#include <exam_scanner/exporter/csv_export.hpp>
 #include <exam_scanner/ui/MainWindow.hpp>
 
 #include <QDebug>
 #include <QMessageBox>
 #include <QMetaObject>
+#include <QStatusBar>
 #include <QString>
 #include <QStringList>
 #include <QThread>
@@ -44,6 +46,8 @@ ScanController::ScanController(ui::MainWindow& window, QObject* parent)
             this, &ScanController::onIdentityCancelled);
     connect(window_, &ui::MainWindow::exportResultsRequested,
             this, &ScanController::onExportResultsRequested);
+    connect(window_, &ui::MainWindow::exportStudentDetailRequested,
+            this, &ScanController::onExportStudentDetailRequested);
 }
 
 ScanController::~ScanController()
@@ -234,10 +238,43 @@ void ScanController::onStudentIdentityChanged(const QString& name, const QString
     }
 }
 
-void ScanController::onExportResultsRequested()
+void ScanController::onExportResultsRequested(const QString& filePath)
 {
-    // CSV export lands in M7 (spec 7.4); the main window shows the
-    // placeholder notice itself.
+    // Small files and an operator-driven action: writing on the UI
+    // thread keeps the export free of cross-thread lifetime concerns.
+    const exporter::ExportError error =
+        exporter::writeStudentsCsv(filePath.toStdString(), window_->completedStudents());
+    if (!error.ok()) {
+        QMessageBox::warning(
+            window_, tr("Xuất kết quả"),
+            tr("Không ghi được tệp kết quả.") + QStringLiteral("\n\n")
+                + QString::fromStdString(error.message));
+        return;
+    }
+    window_->statusBar()->showMessage(tr("Đã xuất kết quả ra %1.").arg(filePath));
+}
+
+void ScanController::onExportStudentDetailRequested(const QString& filePath, int studentIndex)
+{
+    const std::vector<core::StudentResult>& students = window_->completedStudents();
+    if (studentIndex < 0
+        || static_cast<std::size_t>(studentIndex) >= students.size()) {
+        QMessageBox::warning(window_, tr("Xuất chi tiết học sinh"),
+                             tr("Không tìm thấy học sinh cần xuất chi tiết."));
+        return;
+    }
+
+    const exporter::ExportError error = exporter::writeStudentDetailCsv(
+        filePath.toStdString(), students[static_cast<std::size_t>(studentIndex)]);
+    if (!error.ok()) {
+        QMessageBox::warning(
+            window_, tr("Xuất chi tiết học sinh"),
+            tr("Không ghi được tệp chi tiết học sinh.") + QStringLiteral("\n\n")
+                + QString::fromStdString(error.message));
+        return;
+    }
+    window_->statusBar()->showMessage(
+        tr("Đã xuất chi tiết học sinh ra %1.").arg(filePath));
 }
 
 void ScanController::onCameraExhausted()

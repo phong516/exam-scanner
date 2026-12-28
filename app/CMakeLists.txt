@@ -47,6 +47,7 @@ target_link_libraries(ExamScanner
     PRIVATE
         exam_scanner::ui
         exam_scanner::session
+        exam_scanner::exporter
         exam_scanner::capture_camera
         exam_scanner::recognition_ocr
         exam_scanner_config

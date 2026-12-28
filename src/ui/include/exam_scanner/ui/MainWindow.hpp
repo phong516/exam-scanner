@@ -10,10 +10,12 @@
 #include <QVector>
 
 #include <optional>
+#include <vector>
 
 class QAction;
 class QLabel;
 class QLineEdit;
+class QPoint;
 class QTreeWidget;
 
 namespace exam_scanner::ui {
@@ -89,6 +91,15 @@ public slots:
     /// Clears the results tree and resets the "Đã quét" counter.
     void clearCompletedStudents();
 
+    /// Full results of the completed students, in completion order. The
+    /// vector index matches the top-level row index in the results tree:
+    /// both are appended in studentCompleted() and cleared together in
+    /// clearCompletedStudents().
+    const std::vector<exam_scanner::core::StudentResult>& completedStudents() const noexcept
+    {
+        return completedStudents_;
+    }
+
     /// Acknowledged session reset (spec §10): clears the results tree,
     /// the scan counter and the current-student fields. Called by the
     /// composition root after the pipeline confirmed the new session.
@@ -139,8 +150,13 @@ signals:
     /// The operator cancelled the identity confirmation for `pageId`;
     /// the pipeline drops that pending page (the sheet must be removed).
     void identityCancelled(int pageId);
-    /// "Tệp > Xuất kết quả" was triggered (placeholder until M7).
-    void exportResultsRequested();
+    /// "Tệp > Xuất kết quả" was confirmed with a destination file in the
+    /// save dialog (spec 7.4). The destination is not opened by the UI.
+    void exportResultsRequested(const QString& filePath);
+    /// The results tree context menu's "Xuất chi tiết học sinh" action
+    /// was confirmed with a destination file. `studentIndex` indexes
+    /// completedStudents() and the matching top-level results row.
+    void exportStudentDetailRequested(const QString& filePath, int studentIndex);
 
 private:
     void createMenus();
@@ -150,6 +166,9 @@ private:
     void chooseCamera();
     void startNewSession();
     void exportResults();
+    /// Results tree context menu: offers the detail export for a
+    /// student row under `pos` (view coordinates of the results tree).
+    void showResultsContextMenu(const QPoint& pos);
     void openExamConfig();
     void emitStudentIdentity();
     void updateScanCounter();
@@ -179,6 +198,8 @@ private:
     QAction* resumeAction_ = nullptr;
     QAction* reconnectAction_ = nullptr;
 
+    /// Full results behind the results tree rows (same order and lifetime).
+    std::vector<exam_scanner::core::StudentResult> completedStudents_;
     QStringList cameraDescriptions_;
     QStringList cameraIds_;
     QString lastCompletedName_;

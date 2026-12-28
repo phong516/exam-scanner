@@ -57,7 +57,12 @@ private slots:
     void onNewSessionRequested();
     void onExamConfigOpenRequested(const QString& filePath);
     void onStudentIdentityChanged(const QString& name, const QString& className);
-    void onExportResultsRequested();
+    /// "Tệp > Xuất kết quả": writes the summary CSV of the completed
+    /// students to `filePath` on the UI thread (spec 7.4).
+    void onExportResultsRequested(const QString& filePath);
+    /// Results tree context menu: writes the detail CSV of the student
+    /// at `studentIndex` to `filePath` on the UI thread (spec 7.4).
+    void onExportStudentDetailRequested(const QString& filePath, int studentIndex);
     /// The camera stopped delivering frames (error or stall). The
     /// session and its data are kept; the operator reconnects.
     void onCameraExhausted();

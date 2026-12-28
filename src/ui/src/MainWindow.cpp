@@ -222,6 +222,9 @@ QWidget* MainWindow::createResultsArea()
     resultsTree_->header()->setSectionResizeMode(QHeaderView::Stretch);
     resultsTree_->setAlternatingRowColors(true);
     resultsTree_->setIndentation(16);
+    resultsTree_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(resultsTree_, &QWidget::customContextMenuRequested, this,
+            [this](const QPoint& pos) { showResultsContextMenu(pos); });
     return resultsTree_;
 }
 
@@ -318,6 +321,9 @@ void MainWindow::updateCameraActions()
 
 void MainWindow::studentCompleted(const exam_scanner::core::StudentResult& student)
 {
+    // Keep the full result alongside the tree row (same index and lifetime).
+    completedStudents_.push_back(student);
+
     auto* studentItem = new QTreeWidgetItem(resultsTree_);
     studentItem->setText(0, QString::fromStdString(student.name));
     studentItem->setText(1, QString::fromStdString(student.className));
@@ -404,6 +410,7 @@ void MainWindow::studentCompleted(const exam_scanner::core::StudentResult& stude
 void MainWindow::clearCompletedStudents()
 {
     resultsTree_->clear();
+    completedStudents_.clear();
     lastCompletedName_.clear();
     updateScanCounter();
 }
@@ -565,10 +572,43 @@ void MainWindow::startNewSession()
 
 void MainWindow::exportResults()
 {
-    emit exportResultsRequested();
-    QMessageBox::information(
-        this, tr("Xuất kết quả"),
-        tr("Tính năng xuất kết quả sẽ được hoàn thiện ở giai đoạn tiếp theo."));
+    if (completedStudents_.empty()) {
+        QMessageBox::warning(this, tr("Xuất kết quả"),
+                             tr("Chưa có học sinh nào hoàn thành."));
+        return;
+    }
+
+    const QString path = QFileDialog::getSaveFileName(
+        this, tr("Xuất kết quả"), QString(), tr("Tệp CSV (*.csv)"));
+    if (!path.isEmpty()) {
+        emit exportResultsRequested(path);
+    }
+}
+
+void MainWindow::showResultsContextMenu(const QPoint& pos)
+{
+    QTreeWidgetItem* item = resultsTree_->itemAt(pos);
+    // Only student rows (top-level items) have a detail export; question
+    // rows share columns but no action of their own.
+    if (item == nullptr || item->parent() != nullptr) {
+        return;
+    }
+
+    const int studentIndex = resultsTree_->indexOfTopLevelItem(item);
+    if (studentIndex < 0) {
+        return;
+    }
+
+    QMenu menu(this);
+    QAction* detailAction = menu.addAction(tr("Xuất chi tiết học sinh"));
+    connect(detailAction, &QAction::triggered, this, [this, studentIndex] {
+        const QString path = QFileDialog::getSaveFileName(
+            this, tr("Xuất chi tiết học sinh"), QString(), tr("Tệp CSV (*.csv)"));
+        if (!path.isEmpty()) {
+            emit exportStudentDetailRequested(path, studentIndex);
+        }
+    });
+    menu.exec(resultsTree_->viewport()->mapToGlobal(pos));
 }
 
 void MainWindow::openExamConfig()
