@@ -368,6 +368,31 @@ set_tests_properties(app.config PROPERTIES
 
 # ---------------------------------------------------------------------------
 
+# Application preferences (M7b, ARCHITECTURE 4.7): INI-backed QSettings
+# file. Links Qt6::Core, so Qt's DLLs must be on PATH at run time.
+add_executable(test_app_settings
+    app/test_app_settings.cpp
+)
+
+target_link_libraries(test_app_settings
+    PRIVATE
+        exam_scanner_settings
+        Qt6::Core
+        exam_scanner::warnings
+)
+
+target_include_directories(test_app_settings
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
+)
+
+add_test(NAME app.settings COMMAND test_app_settings)
+
+set_tests_properties(app.settings PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:C:/Qt/6.8.3/mingw_64/bin"
+)
+
+# ---------------------------------------------------------------------------
+
 # CSV export (M7). Pure C++17 over core types: byte-exact expectations
 # including the UTF-8 BOM, RFC 4180 quoting and CRLF line endings.
 

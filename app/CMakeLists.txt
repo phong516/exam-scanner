@@ -27,8 +27,29 @@ target_link_libraries(exam_scanner_config
         exam_scanner::warnings
 )
 
+# Application preferences (M7b, docs/ARCHITECTURE.md 4.7): INI-backed
+# QSettings next to the executable. Its own static library, like the
+# config loader, so it can be unit-tested without the application target.
+add_library(exam_scanner_settings STATIC
+    app_settings.hpp
+    app_settings.cpp
+)
+
+target_include_directories(exam_scanner_settings
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+)
+
+target_link_libraries(exam_scanner_settings
+    PUBLIC
+        Qt6::Core
+    PRIVATE
+        exam_scanner::warnings
+)
+
 add_executable(ExamScanner
     main.cpp
+    app_settings.hpp
     exam_config.hpp
     metatypes.hpp
     pipeline_worker.hpp
@@ -51,6 +72,7 @@ target_link_libraries(ExamScanner
         exam_scanner::capture_camera
         exam_scanner::recognition_ocr
         exam_scanner_config
+        exam_scanner_settings
         Qt6::Widgets
         Qt6::Multimedia
         exam_scanner::warnings

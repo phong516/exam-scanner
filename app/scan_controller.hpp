@@ -17,6 +17,7 @@ class MainWindow;
 
 namespace exam_scanner::app {
 
+class AppSettings;
 class CompletionSounds;
 class PipelineWorker;
 
@@ -31,13 +32,18 @@ class ScanController : public QObject {
     Q_OBJECT
 
 public:
-    explicit ScanController(ui::MainWindow& window, QObject* parent = nullptr);
+    /// `settings` (owned by main) remembers the selected camera and the
+    /// last loaded exam-config path (M7b, ARCHITECTURE 4.7).
+    explicit ScanController(ui::MainWindow& window, AppSettings& settings,
+                            QObject* parent = nullptr);
     ~ScanController() override;
 
     /// Starts the pipeline thread, applies `config` (if any), pushes the
     /// exam info to the window and enumerates cameras for the UI.
     /// `ocrModelDirectory` enables OCR identity (spec 4.2) when it points
     /// at the VietOCR models; empty keeps manual identity entry.
+    /// When the remembered camera is among the enumerated devices it is
+    /// opened automatically (fixed-camera station behaviour).
     void start(const std::optional<ExamConfig>& config, const QString& ocrModelDirectory);
 
     /// Loads an exam configuration file on the UI thread and, on success,
@@ -89,6 +95,7 @@ private:
     void ensureWorker();
 
     ui::MainWindow* window_ = nullptr;
+    AppSettings* settings_ = nullptr;
     QThread* thread_ = nullptr;
     PipelineWorker* worker_ = nullptr;
     CompletionSounds* sounds_ = nullptr;

@@ -1,5 +1,6 @@
 #include "scan_controller.hpp"
 
+#include "app_settings.hpp"
 #include "pipeline_worker.hpp"
 #include "sound.hpp"
 
@@ -53,9 +54,11 @@ QString exportErrorMessage(exporter::ExportErrorCode code)
 
 } // namespace
 
-ScanController::ScanController(ui::MainWindow& window, QObject* parent)
+ScanController::ScanController(ui::MainWindow& window, AppSettings& settings,
+                               QObject* parent)
     : QObject(parent)
     , window_(&window)
+    , settings_(&settings)
     , sounds_(new CompletionSounds(this))
 {
     connect(window_, &ui::MainWindow::cameraSelectRequested,
@@ -149,6 +152,15 @@ void ScanController::start(const std::optional<ExamConfig>& config,
         ids.append(QString::fromStdString(device.id));
     }
     window_->setCameraDevices(descriptions, ids);
+
+    // Fixed-camera station (ARCHITECTURE 4.7): reconnect the camera the
+    // operator last selected when it is still present. Queued after
+    // initOcr/applyConfig above; a missing device leaves the app Idle.
+    const QString rememberedId = settings_->cameraDeviceId();
+    if (!rememberedId.isEmpty() && ids.contains(rememberedId)) {
+        QMetaObject::invokeMethod(worker_, "openCamera", Qt::QueuedConnection,
+                                  Q_ARG(QString, rememberedId));
+    }
 }
 
 void ScanController::openConfigFile(const QString& filePath)
@@ -171,6 +183,9 @@ void ScanController::openConfigFile(const QString& filePath)
     // only then are the exam info and the results updated, so a
     // completion still in flight cannot land in the new exam.
     config_ = *loaded;
+    // Only a successfully loaded config becomes the remembered one, so
+    // a typo in the open dialog never replaces a working path.
+    settings_->setLastExamConfigPath(filePath);
     if (worker_ != nullptr) {
         worker_->setPendingConfig(config_);
         QMetaObject::invokeMethod(worker_, "applyConfig", Qt::QueuedConnection);
@@ -216,6 +231,9 @@ void ScanController::shutdown()
 
 void ScanController::onCameraSelectRequested(const QString& deviceId)
 {
+    // Remember the operator's choice before opening it so the next launch
+    // reconnects the same camera (ARCHITECTURE 4.7).
+    settings_->setCameraDeviceId(deviceId);
     if (worker_ == nullptr) {
         return;
     }
