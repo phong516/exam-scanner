@@ -286,3 +286,31 @@ add_test(NAME capture.camera_source COMMAND test_capture_camera_source)
 set_tests_properties(capture.camera_source PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:C:/Qt/6.8.3/mingw_64/bin"
 )
+
+# ---------------------------------------------------------------------------
+
+# Interim JSON exam-config loader (app composition root helper). Links
+# Qt6::Core, so Qt's DLLs must be on PATH at run time.
+add_executable(test_app_config
+    app/test_exam_config.cpp
+)
+
+target_link_libraries(test_app_config
+    PRIVATE
+        exam_scanner_config
+        exam_scanner::core
+        exam_scanner::imaging
+        Qt6::Core
+        exam_scanner::warnings
+)
+
+target_include_directories(test_app_config
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
+)
+
+set(EXAM_SCANNER_CONFIGS_DIR "${CMAKE_SOURCE_DIR}/configs")
+add_test(NAME app.config COMMAND test_app_config "${EXAM_SCANNER_CONFIGS_DIR}/demo-12q-101.json")
+
+set_tests_properties(app.config PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:C:/Qt/6.8.3/mingw_64/bin"
+)

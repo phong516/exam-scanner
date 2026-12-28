@@ -1,25 +1,160 @@
 #pragma once
 
+#include <exam_scanner/core/result.hpp>
+
+#include <QImage>
 #include <QMainWindow>
+#include <QPointF>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+class QAction;
+class QLabel;
+class QLineEdit;
+class QTreeWidget;
 
 namespace exam_scanner::ui {
 
-/// Main application window.
+/// High-level state of the scanning workflow as shown by the main window.
 ///
-/// Milestone M2 shell: menu bar, camera-preview placeholder, completed-
-/// students placeholder, and status bar. All user-facing text is in
+/// The values are stable across queued connections: the composition root
+/// pushes status changes to MainWindow::showStatus(int) by casting an
+/// enumerator to int. Do not reorder the enumerators; only append.
+///
+/// Idle/OpeningCamera/Running/Paused/CameraError/Reconnecting describe the
+/// CAMERA; the remaining values are per-frame recognition outcomes that
+/// inform the operator but do not change the camera's control state.
+enum class ScanStatus {
+    Idle,
+    Running,
+    Paused,
+    CameraError,
+    Reconnecting,
+    PaperInProgress,
+    DuplicatePage,
+    PageUncertain,
+    PreprocessFailed,
+    RecognitionFailed,
+    StudentCompleted,
+    OpeningCamera,
+};
+
+class PreviewWidget;
+
+/// Main application window (PROJECT_SPEC.md §7).
+///
+/// Presentation only: it knows nothing about cameras, OpenCV or the
+/// session pipeline. The composition root (app) pushes frames, status
+/// changes and completed students through the public slots and listens
+/// to the public signals for user requests. All user-facing text is in
 /// Vietnamese; this class contains no business logic.
+///
+/// Layout: a vertical splitter with the camera area on top (live preview
+/// with paper border, status label, current-student row) and the results
+/// tree below (one top-level item per completed student, expandable to
+/// the per-question answer table, spec §7.2). The status bar keeps the
+/// initial "Sẵn sàng" message.
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
 public:
     explicit MainWindow(QWidget* parent = nullptr);
 
+public slots:
+    /// Shows the latest preview frame (already converted to RGB by the
+    /// composition root). `paperCorners` are four points in normalized
+    /// frame coordinates [0,1] ordered TL, TR, BR, BL; they are mapped
+    /// through the same fit transform as the frame and drawn as a 3 px
+    /// border when `paperDetected` is true: green (#2E7D32) when
+    /// `pageAccepted`, red (#C62828) otherwise.
+    void showFrame(const QImage& frame, const QVector<QPointF>& paperCorners,
+                   bool paperDetected, bool pageAccepted);
+
+    /// Updates the status label. Camera-state values also re-enable the
+    /// camera menu actions; per-frame recognition values only change the
+    /// text so they never disable "Tạm dừng"/"Tiếp tục" while the camera
+    /// keeps running. `status` is a ScanStatus enumerator cast to int.
+    void showStatus(int status);
+
+    /// Appends a completed student to the results tree, expands the new
+    /// student's per-question answers, collapses the others, scrolls to
+    /// and selects the new item (spec §7.2). The "Không xác định" count
+    /// is shown in red when it is greater than zero (spec §5.4, §7.2).
+    void studentCompleted(const exam_scanner::core::StudentResult& student);
+
+    /// Clears the results tree and resets the "Đã quét" counter.
+    void clearCompletedStudents();
+
+    /// Acknowledged session reset (spec §10): clears the results tree,
+    /// the scan counter and the current-student fields. Called by the
+    /// composition root after the pipeline confirmed the new session.
+    void sessionReset();
+
+    /// Shows the loaded exam code ("Mã đề: <code>") and remembers the
+    /// question count (shown as the label's tooltip).
+    void setExamInfo(const QString& examCode, int questionCount);
+
+    /// Stores the enumerated camera devices for the "Chọn camera" dialog.
+    /// Parallel lists: descriptions shown to the operator, ids emitted
+    /// back through cameraSelectRequested().
+    void setCameraDevices(const QStringList& descriptions, const QStringList& ids);
+
+signals:
+    /// The operator picked a camera in the "Chọn camera" dialog.
+    void cameraSelectRequested(const QString& deviceId);
+    /// "Camera > Tạm dừng" was triggered.
+    void cameraPauseRequested();
+    /// "Camera > Tiếp tục" was triggered.
+    void cameraResumeRequested();
+    /// "Camera > Kết nối lại camera" was triggered.
+    void cameraReconnectRequested();
+    /// "Tệp > Phiên làm việc mới" was confirmed by the operator. The
+    /// results are cleared on the pipeline's sessionReset()
+    /// acknowledgement, not here.
+    void newSessionRequested();
+    /// The operator picked an exam configuration file in
+    /// "Tệp > Mở cấu hình đề thi…".
+    void examConfigOpenRequested(const QString& filePath);
+    /// Either student identity field changed.
+    void studentIdentityChanged(const QString& name, const QString& className);
+    /// "Tệp > Xuất kết quả" was triggered (placeholder until M7).
+    void exportResultsRequested();
+
 private:
     void createMenus();
     QWidget* createCameraArea();
     QWidget* createResultsArea();
     void showAboutDialog();
+    void chooseCamera();
+    void startNewSession();
+    void exportResults();
+    void openExamConfig();
+    void emitStudentIdentity();
+    void updateScanCounter();
+    /// Updates the camera menu actions from the camera state.
+    void updateCameraActions();
+
+    PreviewWidget* preview_ = nullptr;
+    QLabel* statusLabel_ = nullptr;
+    QLineEdit* studentNameEdit_ = nullptr;
+    QLineEdit* classNameEdit_ = nullptr;
+    QLabel* examCodeLabel_ = nullptr;
+    QLabel* scanCountLabel_ = nullptr;
+    QTreeWidget* resultsTree_ = nullptr;
+
+    QAction* pauseAction_ = nullptr;
+    QAction* resumeAction_ = nullptr;
+    QAction* reconnectAction_ = nullptr;
+
+    QStringList cameraDescriptions_;
+    QStringList cameraIds_;
+    QString lastCompletedName_;
+    int questionCount_ = 0;
+    /// Last text-shown status (used to keep the completion message).
+    ScanStatus currentStatus_ = ScanStatus::Idle;
+    /// Camera control state, independent of per-frame recognition status.
+    ScanStatus cameraState_ = ScanStatus::Idle;
 };
 
 } // namespace exam_scanner::ui
