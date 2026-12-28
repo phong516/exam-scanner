@@ -82,10 +82,15 @@ public:
     /// Blocks until a frame newer than the last returned one is
     /// available, then returns it; only the latest frame is kept, so
     /// outdated frames are dropped. While the source is paused no frame
-    /// is delivered and the call keeps waiting. Returns std::nullopt once
-    /// the source is closed, the camera errored (see lastError()), or the
-    /// source is being destroyed; exhaustion is sticky. May be called from
-    /// any thread.
+    /// is delivered and the call keeps waiting (indefinitely, by
+    /// design). A camera that stops delivering frames without
+    /// reporting an error (driver stall, suspended device) exhausts
+    /// the source with a CameraFailed stall error after 10 seconds, so
+    /// the pipeline can surface it and the operator can reconnect
+    /// (PROJECT_SPEC.md section 9) instead of blocking forever.
+    /// Returns sticky std::nullopt once the source is closed, the
+    /// camera errored (see lastError()) or the source is being
+    /// destroyed. May be called from any thread.
     std::optional<RawImage> next() override;
 
     /// "camera: <device description>", e.g. "camera: Logitech C920".

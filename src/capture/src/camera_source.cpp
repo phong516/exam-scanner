@@ -273,9 +273,30 @@ std::optional<RawImage> CameraSource::next()
 {
     Impl::State& state = impl_->state;
     std::unique_lock<std::mutex> lock(state.mutex);
-    state.changed.wait(lock, [&state] {
-        return state.closed || (!state.paused && state.serial > state.lastReturnedSerial);
-    });
+    // A camera that silently stops delivering frames would block this
+    // call forever; the deadline turns a stall into a camera error the
+    // pipeline can report (spec 9). A paused source waits indefinitely
+    // by design, so the deadline is only enforced while frames are
+    // expected.
+    constexpr auto kStallDeadline = std::chrono::seconds(10);
+    const auto expectFrame = [&state] {
+        return state.closed
+               || (!state.paused && state.serial > state.lastReturnedSerial);
+    };
+    while (!state.changed.wait_for(lock, kStallDeadline, expectFrame)) {
+        if (state.closed) {
+            return std::nullopt;
+        }
+        if (state.paused) {
+            continue; // paused: keep waiting without a deadline
+        }
+        state.closed = true;
+        state.error.code = CameraErrorCode::CameraFailed;
+        state.error.message = "camera delivered no frame for 10 seconds";
+        lock.unlock();
+        state.changed.notify_all();
+        return std::nullopt;
+    }
     if (state.closed) {
         return std::nullopt;
     }
