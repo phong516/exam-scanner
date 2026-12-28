@@ -44,21 +44,21 @@ real-handwriting measurement of the 0.75 OCR threshold.
 
 ## 3. M7 in detail (commits since the M6 docs update)
 
-1. `4ce536d` `exporter` module — stdlib-only CSV writer (RFC 4180, UTF-8
+1. `25f0cca` `exporter` module — stdlib-only CSV writer (RFC 4180, UTF-8
    BOM, CRLF, spec §7.4 headers/wording), byte-exact suite.
-2. `74a068b` UI/app wiring — `Xuất kết quả` save dialog, results-tree
+2. `33d55f5` UI/app wiring — `Xuất kết quả` save dialog, results-tree
    context menu `Xuất chi tiết học sinh`, controller writes + Vietnamese
    feedback.
-3. `7dd30a7` review remediation (all 7 Kimi findings): Windows-safe
+3. `96b55ec` review remediation (all 7 Kimi findings): Windows-safe
    Unicode destination paths (`std::filesystem::path` end to end),
    five-column detail schema (`Trạng thái` + `Kết quả` separate, per
    spec §7.4), detail export snapshots the clicked student BEFORE any
    nested event loop, `WriteFailed` code, Vietnamese-only dialogs
    (English → qWarning), transient status messages, status-first
    wording, embedded-newline/empty-answers/Unicode-path regressions.
-4. `aaaea8a` architecture correction: **storage has no database** — the
+4. `f37db26` architecture correction: **storage has no database** — the
    spec forbids it; the old SQLite plan is withdrawn (ARCHITECTURE §4.7).
-5. `8a8c513` `AppSettings` — INI-backed QSettings next to the exe:
+5. `616b522` `AppSettings` — INI-backed QSettings next to the exe:
    remembered camera (auto-reconnect at launch for the fixed-camera
    station), OCR models directory, last exam-config path; suite
    `app.settings`; two-launch smoke verified.
@@ -77,7 +77,7 @@ treated as proof — every claim above was re-verified locally.
 1. **No databases, ever.** PROJECT_SPEC.md §2: "Do not introduce cloud
    services, online APIs, databases, or generative AI into the
    application." An early ARCHITECTURE revision planned SQLite; that plan
-   is withdrawn (`aaaea8a`). CSV export is the only data-out path; INI
+   is withdrawn (`f37db26`). CSV export is the only data-out path; INI
    preferences are the only persistence.
 2. The identity confidence threshold **0.75 is measured** (clean ~0.83,
    one-char misread 0.69, scribbles 0.17 through the full camera
@@ -119,9 +119,9 @@ treated as proof — every claim above was re-verified locally.
    Vietnamese at the UI boundary (export paths map codes → Vietnamese;
    config dialogs are Vietnamese-first with the English appended as
    detail — finish the mapping when touching those paths).
-9. **Git identity** is repo-local `OpenCode Agent <agent@opencode.invalid>`.
+9. **Git identity** is repo-local `PhongNL <tiphong113@gmail.com>`.
 
-## 6. Build and test status (verified 2026-12-28, at HEAD `8a8c513`)
+## 6. Build and test status (verified 2026-12-28, at HEAD `616b522`)
 
 ```powershell
 $env:Path = "C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\CMake_64\bin;$env:Path"
@@ -182,11 +182,11 @@ hardware.
 
 ## 9. Git state
 
-- Branch: `feature/project-foundation` (`main` at `d0d07ec`, never
-  merged). Recent: `8a8c513` preferences, `aaaea8a` storage correction,
-  `7dd30a7` M7a remediation, `74a068b` export wiring, `4ce536d` exporter
-  module, `8240305` M6 docs, `2e1f392` M6 remediation, `2074159`,
-  `94d2e65`, `a8b6243` M6, then the M5 chain.
+- Branch: `feature/project-foundation` (`main` at `fafb0fe`, never
+  merged). Recent: `616b522` preferences, `f37db26` storage correction,
+  `96b55ec` M7a remediation, `33d55f5` export wiring, `25f0cca` exporter
+  module, `4137045` M6 docs, `a25d4f5` M6 remediation, `e81f43e`,
+  `43eab9d`, `1fe924e` M6, then the M5 chain.
 - **Working tree**: `.opencode/agents/*.md` and `AGENTS.md` modified
   (user-authored policy/provider updates — leave unstaged unless the
   user says otherwise). Untracked: `.opencode/skills/{grill-me,grilling,
