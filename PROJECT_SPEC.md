@@ -1,5 +1,16 @@
 # Project: Offline Exam Scanner
 
+> **Revision 2026-12-29 — product direction update.** The application is
+> an **offline exam scanning and grading system**: it does NOT create,
+> shuffle, or generate exams. Users provide existing exam documents
+> (PDF initially; DOCX later), which the application parses into
+> reusable scanning templates. Scanned student papers are matched to a
+> template by exam code, aligned, recognized, and graded against the
+> teacher's answer key. The controlling design is
+> `docs/TEMPLATE-ARCHITECTURE.md` (phases A–F, roadmap T1–T9); where
+> older text below still describes the previous DOCX/bubble-sheet
+> assumptions, the template architecture document prevails.
+
 You are the primary software engineer responsible for designing, implementing, testing, debugging, and maintaining an offline exam-scanning application.
 
 You are expected to build a working product incrementally, not merely generate a project skeleton or provide theoretical plans.
@@ -13,6 +24,7 @@ Build a Windows-first desktop application that scans students' multiple-choice a
 The application must:
 
 - Run completely offline.
+- Parse teacher-provided exam documents (PDF first) into reusable scanning templates — it does NOT create, shuffle, or generate exams.
 - Support Windows 11 and Ubuntu 26.04.
 - Use C++17 or later and Qt 6 Widgets.
 - Use OpenCV for image processing and answer-mark recognition.
@@ -92,7 +104,9 @@ All application processing must happen locally.
 
 ## 3.1 Answer Key
 
-The answer key is provided as a Word `.docx` file.
+The answer key is provided by the teacher as **CSV** (v1: CSV import
+plus a quick typed-in dialog; XLSX/DOCX import later, sharing the ZIP+XML
+machinery with a future DOCX parser — confirmed direction 2026-12-28).
 
 It contains:
 - Exam code.
@@ -108,45 +122,73 @@ Determine question type automatically:
 
 Do not assume every question has exactly four options unless confirmed by the actual input format.
 
-## 3.2 Exam Document (Optional)
+The teacher-provided answer key is the **source of truth**. The
+application never derives correct answers by solving questions.
 
-The corresponding exam paper may also be provided as a `.docx` file.
+## 3.2 Exam Document (PDF first)
 
-When available, use it to derive or assist in creating the scanning template.
+The corresponding exam paper is provided as an existing **PDF** document
+(v1). DOCX support is deferred until the PDF pipeline is stable; until
+then users convert DOCX to PDF externally.
 
-Different exam codes may have:
-- Different question content.
-- Different question ordering.
-- Different question positions.
-- Different page counts.
+The exam document is parsed **once at import** (Phase A/B of
+docs/TEMPLATE-ARCHITECTURE.md) to produce scanning templates:
 
-Scanning templates must be associated with individual exam codes.
+- Per exam variant/code: bounding boxes for each question and its
+  A/B/C/D answer-option regions, the question-to-option mapping, and the
+  answer key association.
+- Common regions shared across variants (student name, class, exam
+  code), reused only after their positions are verified consistent
+  across the imported variants.
 
-Never assume question coordinates are identical across different exam codes.
+**PDF limitations must be explicit, not assumed.** V1 supports PDFs with
+a text layer (e.g., exported from Word), A4 portrait, and the
+question/option formatting of the sample exam family. Image-only
+(scanned) PDFs, encrypted PDFs, and non-conforming layouts are
+**rejected with explicit errors** for operator review — the never-guess
+rule applies at import exactly as at scan time. Investigate supported
+PDF structures and record the limitations before building on them
+(roadmap step T1).
 
-If the exam document is unavailable, the answer key still provides the total number of questions and correct answers. However, it does NOT provide the physical positions of answer bubbles on a paper sheet.
+Different exam codes may have different question content, ordering,
+positions, and page counts. Scanning templates are associated with
+individual exam codes. Never assume question coordinates are identical
+across different exam codes.
 
-Do not pretend that question coordinates can be reliably inferred from the answer key alone.
+## 3.3 Template Architecture
 
-In this situation, implement a clearly defined answer-sheet layout/configuration mechanism. If the physical layout cannot be determined automatically, require the user to configure it rather than silently guessing.
+Template data is separated into two categories:
 
-## 3.3 Document Parsing
+1. **Common template** — student name, class, and exam code regions and
+   other regions shared across exam variants of one exam family.
+   Initially extracted from the first representative exam, and only
+   reused after positions are verified consistent across variants.
+2. **Exam-specific template** — question and option bounding boxes,
+   question-to-option mapping, the correct answer key, and any layout
+   that differs between exam codes, per page.
 
-Parse DOCX files without requiring Microsoft Office.
+Do not blindly reuse coordinates if layouts differ. Templates must carry
+provenance (source document, parser version) and an
+operator-verification step before they are used for grading. **Never
+grade using an unverified or guessed template.**
 
-Possible implementation:
+## 3.4 Document Parsing
 
-- ZIP library to read DOCX archives.
-- `QXmlStreamReader` to parse XML.
-- Dedicated document-parsing module.
+Parse PDF documents through the **QtPdf module** — part of Qt itself
+(Qt licensing: LGPLv3/commercial, the same obligation model as the Qt
+libraries already used) wrapping Google's permissively-licensed
+(BSD/Apache-2.0) pdfium — or, if that proves insufficient, the pdfium
+C API directly. Fully offline, same toolchain. Verify availability and
+extraction quality in a spike before committing (T1).
 
 Keep document parsing separate from scanning and recognition.
 
-Do not rely on raw Word document coordinates as camera-image coordinates.
-
-If deriving a scanning template from an exam document, use a controlled rendering/alignment process. The camera image must first be perspective-corrected and aligned with the corresponding template.
-
-Investigate practical DOCX rendering limitations on Windows and Linux before committing to an implementation.
+Do not assume raw PDF coordinates can be applied directly to camera
+images. The camera image must first be quality-checked and
+perspective-corrected with a coarse, template-independent warp; after
+the exam code is read and the template selected, alignment is refined
+against the selected template's page reference with a measured
+alignment-error gate (Phases C–E of docs/TEMPLATE-ARCHITECTURE.md).
 
 # 4. Camera and Scanning Workflow
 
@@ -801,6 +843,8 @@ ExamScanner/
 │   ├── app/
 │   ├── camera/
 │   ├── document/
+│   ├── template/
+│   ├── imaging/
 │   ├── recognition/
 │   ├── ocr/
 │   ├── scoring/
@@ -822,11 +866,13 @@ You may adjust the structure as the project evolves.
 Suggested responsibilities:
 
 - `camera`: camera enumeration, capture, lifecycle, reconnect.
-- `document`: page detection, perspective correction, alignment, template management.
+- `document`: PDF parsing into pages of text items with exact boxes and reference page renders (Phase A).
+- `template`: common + exam-specific template extraction, validation, persistence, and composition into recognition layouts (Phase B).
+- `imaging`: page detection, perspective correction, quality validation, template alignment.
 - `recognition`: answer-mark recognition and validation.
-- `ocr`: student identity OCR.
+- `ocr`: student identity and exam-code OCR.
 - `scoring`: answer-key comparison and scoring.
-- `session`: current student, rescan, and session state management.
+- `session`: current student, exam-code/template selection, rescan, and session state management.
 - `export`: CSV generation.
 - `ui`: Qt Widgets interface.
 - `app`: application initialization and orchestration.
@@ -867,12 +913,16 @@ Testing is a core requirement, not an optional final step.
 
 Implement tests for:
 
-- DOCX answer-key parsing.
-- Question-type detection.
-- Template loading and validation.
+- PDF document parsing (text items with boxes; unsupported formats rejected explicitly).
+- Template extraction and validation (marker rules, common-region consistency, provenance).
+- Template persistence round-trip and migration from the interim exam-config format.
+- Answer-key parsing (CSV) and question-type detection.
+- Image-quality gates.
+- Alignment refinement with measured error gates on warped fixtures.
+- Exam-code identification and template selection (including never-guess proofs).
 - Perspective correction.
 - Page detection.
-- Page identification and duplicate prevention.
+- Page identification and duplicate prevention (including near-identical continuation pages).
 - Mark recognition.
 - Single-choice validation.
 - Multiple-choice validation.
@@ -919,6 +969,12 @@ Prefer straightforward C++ and Qt solutions over introducing frameworks without 
 # 17. Development Process
 
 Work incrementally, but do not stop after writing a plan.
+
+**Current roadmap (2026-12-29):** the phased plan below describes the
+original generic process; the **active milestone plan is the T-series
+(T1–T9) in `docs/TEMPLATE-ARCHITECTURE.md` §7**, which sequences the
+template-based pivot riskiest-first with measurable acceptance criteria.
+M1–M8 history and the old→new mapping are recorded there as well.
 
 ## Phase 1: Feasibility and Technical Design
 

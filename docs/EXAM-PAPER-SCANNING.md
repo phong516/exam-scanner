@@ -1,5 +1,41 @@
 # Exam-Paper Scanning — M8 Design
 
+> **Status (2026-12-29): superseded as the primary direction.** The
+> product pivoted to template-based scanning: exam documents (PDF) are
+> imported and parsed into reusable templates before scanning, and
+> scanned pages are aligned to those templates instead of having their
+> layout reconstructed per page by full-page OCR. The new design and
+> roadmap live in
+> [TEMPLATE-ARCHITECTURE.md](TEMPLATE-ARCHITECTURE.md).
+>
+> What survives from this document:
+>
+> - The **user-confirmed workflow facts** (§1 items 1–5) remain the
+>   ground truth for exam-paper mode: pen-circled option letters,
+>   blue/purple ink, handwritten name/class and the MÃ ĐỀ box on page
+>   1 only, continuation pages 2+, normally-printed papers. §1 item 6
+>   — "the product mode is full-page understanding / whole-page OCR" —
+>   is **superseded**: real exam papers printed normally remain the
+>   target, but per-scan full-page OCR is no longer the recognition
+>   strategy; templates parsed from the source PDF are.
+> - **E1–E4 assets are retained and repurposed**: det.onnx
+>   `TextLineDetector` + `PageTextReader` become the import-time OCR
+>   path for image-only PDFs (post-MVP) and an alignment-verification
+>   fallback; the E3 marker rules become the template-extraction parser
+>   (run on PDF text instead of OCR lines); `detectCircledAnswers` /
+>   `buildStudentInkMask` are the Phase E answer-mark recognizer, fed
+>   by template layouts.
+> - **Correction to §2 below:** "Color frames end to end … nothing in
+>   the pipeline forces grayscale before recognition" was inaccurate
+>   for the exam pipeline — `SheetPreprocessor` outputs 8-bit
+>   *grayscale* deskewed pages, and `detectCircledAnswers` requires
+>   BGR/BGRA, so the pipeline as built could not have run end to end.
+>   Camera capture is BGR; the color-preserving warp is planned work
+>   (T5 in the new roadmap).
+> - E4-real calibration, E5 (identity), E6 (answer key), E7
+>   (multi-page) and E8 (integration) are re-homed as T9, T7, T4, T8
+>   and T8/T9 respectively in the T-series roadmap.
+
 Date: 2026-12-28. This document defines milestone M8: scanning REAL exam
 papers on which students circle answers with a pen, replacing the
 assumption (M1–M7) of a standardized bubble answer sheet. Everything in
@@ -25,7 +61,8 @@ here is confirmed product direction from the user, not speculation.
 5. The teacher supplies the **answer key** as CSV, Excel or Word
    ("whatever"). V1: CSV import + a quick type-it-in dialog (A–D per
    question). XLSX/DOCX import lands together with the DOCX parser
-   (shared ZIP+XML machinery, spec §3.3).
+   (shared ZIP+XML machinery; answer-key formats per spec §3.1,
+    2026-12-29 revision).
 6. The product mode is **full-page understanding** ("we need to OCR the
    whole page"): the app scans exams printed normally, NOT printed
    through the app. An optional app-printed high-accuracy mode remains
@@ -89,7 +126,7 @@ here is confirmed product direction from the user, not speculation.
 | E1 | det.onnx integration: text-line boxes on a rendered exam page | boxes cover every printed line on the sample exam render | ✅ Done 2026-12-28: 65 lines, 99.67% text-ink row / 99.09% pixel coverage (ruled table borders excluded; grayscale-AA fixture), grayscale 64/64 boxes IoU-matched — `recognition.detector` |
 | E2 | VietOCR over detected lines | questions/options read correctly, diacritics intact | ✅ Done 2026-12-28: all 8 "Câu" stems (anchored, number-boundary safe), 32/32 option lines (exactly 8 per letter A–D), header/name lines with diacritics; measured misreads recorded in docs/OCR-EVALUATION.md §M8 — `recognition.page_ocr` |
 | E3 | Exam layout reconstruction | "Câu N → A–D positions" parsed correctly, sanity rules reject corrupted pages | ✅ Done 2026-12-28: `reconstructExamLayout` (model-free, `src/recognition/src/exam_layout.cpp`); fixture end-to-end 65 lines → 8 questions × A–D; 21-case model-free suite + never-guess rejection rules (markers anchored to line start with strict number-token boundaries, so digit-leading stems and prose "câu N" references cannot shift question numbers; accepts the OCR "cau" no-diacritic variant) — `recognition.exam_layout` |
-| E4 | Colored-ink separation + circle detection | synthetic circled exams classified correctly; then REAL photographed papers | 🟡 Synthetic phase done 2026-12-28: `detectCircledAnswers` + `buildStudentInkMask` (model-free); 10-case synthetic suite + fixture end-to-end 8/8 answers (BACDABCD) with zero uncertain questions; fixture reparse risk recorded (rings crossing "Câu N" markers can still break first-pass layout — operator review per never-guess). **Real-photo calibration pending: awaiting the user's photographs** — `recognition.exam_circles` |
+| E4 | Colored-ink separation + circle detection | synthetic circled exams classified correctly; then REAL photographed papers | 🟡 Synthetic phase done 2026-12-28: `detectCircledAnswers` + `buildStudentInkMask` (model-free); 13-case synthetic suite + fixture end-to-end 8/8 answers (BACDABCD) with zero uncertain questions; fixture reparse risk recorded (rings crossing "Câu N" markers can still break first-pass layout — operator review per never-guess). **Real-photo calibration pending: awaiting the user's photographs** — `recognition.exam_circles` |
 | E5 | Identity from the "Họ và tên" line | name/class read from page 1 | — |
 | E6 | Answer key import (CSV + typed dialog) | key round-trips into the session | — |
 | E7 | Multi-page student sessions | 3-page exam completes one student, duplicates still rejected | — |
