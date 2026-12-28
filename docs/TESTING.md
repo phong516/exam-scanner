@@ -104,6 +104,7 @@ ctest --test-dir out/build/<preset> -R core.version --output-on-failure
 | `capture.camera_source` | `test_capture_camera_source` | camera listing and open-time error paths (no hardware required) |
 | `recognition.ocr` | `test_recognition_ocr` | VietOCR line recognition: exact fixture reads, ink-crop, blank/uniform images, malformed configs (needs the models; registered only when configured) |
 | `app.config`      | `test_app_config`      | the interim JSON exam-config loader: demo config round-trip, malformed JSON, key/layout incompatibilities |
+| `app.settings`   | `test_app_settings`    | INI-backed preferences: empty defaults, cross-instance round-trip, raw INI format, defaults after removal |
 | `exporter.csv`    | `test_exporter_csv`    | CSV export bytes: UTF-8 BOM, Vietnamese headers, RFC 4180 quoting, CRLF line endings, both error paths |
 
 ## 7. Manual checklist — live camera (M5c)
@@ -137,3 +138,9 @@ DLLs):
    ignored until a different sheet passes. Swapping sheets behind an
    open dialog never grades the replacement page under the old
    identity.
+9. Preferences: launch once, select a camera and load an exam config;
+   launch again with no arguments — the remembered camera reconnects
+   on its own and the remembered exam loads without the `--config`
+   option. Export the summary CSV (Tệp → Xuất kết quả) and one
+   student's detail CSV (context menu on a results row) and open both
+   in a spreadsheet tool: Vietnamese headers render, UTF-8 BOM intact.
