@@ -365,28 +365,24 @@ void MainWindow::studentCompleted(const exam_scanner::core::StudentResult& stude
         }
         questionItem->setText(2, correct);
 
+        // Status wins over isCorrect (same rule as correctCount()):
+        // Đúng/Sai only for Answered questions.
         QString statusText;
-        if (answer.isCorrect) {
-            statusText = tr("Đúng");
-        } else {
-            switch (answer.status) {
-            case exam_scanner::core::QuestionStatus::Answered:
-                statusText = tr("Sai");
-                break;
-            case exam_scanner::core::QuestionStatus::Unanswered:
-                statusText = tr("Bỏ trống");
-                break;
-            case exam_scanner::core::QuestionStatus::Uncertain:
-                statusText = tr("Không xác định");
-                questionItem->setForeground(
-                    3, QBrush(QColor(0xC6, 0x28, 0x28)));
-                break;
-            case exam_scanner::core::QuestionStatus::Invalid:
-                statusText = tr("Không hợp lệ");
-                questionItem->setForeground(
-                    3, QBrush(QColor(0xC6, 0x28, 0x28)));
-                break;
-            }
+        switch (answer.status) {
+        case exam_scanner::core::QuestionStatus::Answered:
+            statusText = answer.isCorrect ? tr("Đúng") : tr("Sai");
+            break;
+        case exam_scanner::core::QuestionStatus::Unanswered:
+            statusText = tr("Bỏ trống");
+            break;
+        case exam_scanner::core::QuestionStatus::Uncertain:
+            statusText = tr("Không xác định");
+            questionItem->setForeground(3, QBrush(QColor(0xC6, 0x28, 0x28)));
+            break;
+        case exam_scanner::core::QuestionStatus::Invalid:
+            statusText = tr("Không hợp lệ");
+            questionItem->setForeground(3, QBrush(QColor(0xC6, 0x28, 0x28)));
+            break;
         }
         questionItem->setText(3, statusText);
     }
@@ -595,17 +591,26 @@ void MainWindow::showResultsContextMenu(const QPoint& pos)
     }
 
     const int studentIndex = resultsTree_->indexOfTopLevelItem(item);
-    if (studentIndex < 0) {
+    if (studentIndex < 0
+        || static_cast<std::size_t>(studentIndex) >= completedStudents_.size()) {
         return;
     }
 
+    // Snapshot the student by value BEFORE any nested event loop: both
+    // the menu and the save dialog process queued events, and a session
+    // reset landing in that window can clear-and-refill the row list,
+    // making the index point at a different student. The snapshot is
+    // always the student the operator actually clicked on.
+    const exam_scanner::core::StudentResult student =
+        completedStudents_[static_cast<std::size_t>(studentIndex)];
+
     QMenu menu(this);
     QAction* detailAction = menu.addAction(tr("Xuất chi tiết học sinh"));
-    connect(detailAction, &QAction::triggered, this, [this, studentIndex] {
+    connect(detailAction, &QAction::triggered, this, [this, student] {
         const QString path = QFileDialog::getSaveFileName(
             this, tr("Xuất chi tiết học sinh"), QString(), tr("Tệp CSV (*.csv)"));
         if (!path.isEmpty()) {
-            emit exportStudentDetailRequested(path, studentIndex);
+            emit exportStudentDetailRequested(path, student);
         }
     });
     menu.exec(resultsTree_->viewport()->mapToGlobal(pos));

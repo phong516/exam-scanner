@@ -15,11 +15,43 @@
 #include <QStringList>
 #include <QThread>
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace exam_scanner::app {
+namespace {
+
+/// QString -> std::filesystem::path without losing Unicode on Windows:
+/// the narrow std::string constructor would use the ANSI codepage.
+std::filesystem::path toFilePath(const QString& filePath)
+{
+#if defined(_WIN32)
+    return std::filesystem::path(filePath.toStdWString());
+#else
+    return std::filesystem::path(filePath.toStdString()); // UTF-8 native on Linux
+#endif
+}
+
+/// Vietnamese user-facing text for an export failure code; the English
+/// diagnostic goes to the log, never into the dialog.
+QString exportErrorMessage(exporter::ExportErrorCode code)
+{
+    switch (code) {
+    case exporter::ExportErrorCode::CannotOpenFile:
+        return ScanController::tr("Không mở được tệp để ghi.");
+    case exporter::ExportErrorCode::WriteFailed:
+        return ScanController::tr("Không ghi được tệp.");
+    case exporter::ExportErrorCode::NothingToExport:
+        return ScanController::tr("Chưa có học sinh nào hoàn thành.");
+    case exporter::ExportErrorCode::None:
+        break;
+    }
+    return QString();
+}
+
+} // namespace
 
 ScanController::ScanController(ui::MainWindow& window, QObject* parent)
     : QObject(parent)
@@ -242,39 +274,33 @@ void ScanController::onExportResultsRequested(const QString& filePath)
 {
     // Small files and an operator-driven action: writing on the UI
     // thread keeps the export free of cross-thread lifetime concerns.
-    const exporter::ExportError error =
-        exporter::writeStudentsCsv(filePath.toStdString(), window_->completedStudents());
+    const exporter::ExportError error = exporter::writeStudentsCsv(
+        toFilePath(filePath), window_->completedStudents());
     if (!error.ok()) {
-        QMessageBox::warning(
-            window_, tr("Xuất kết quả"),
-            tr("Không ghi được tệp kết quả.") + QStringLiteral("\n\n")
-                + QString::fromStdString(error.message));
-        return;
-    }
-    window_->statusBar()->showMessage(tr("Đã xuất kết quả ra %1.").arg(filePath));
-}
-
-void ScanController::onExportStudentDetailRequested(const QString& filePath, int studentIndex)
-{
-    const std::vector<core::StudentResult>& students = window_->completedStudents();
-    if (studentIndex < 0
-        || static_cast<std::size_t>(studentIndex) >= students.size()) {
-        QMessageBox::warning(window_, tr("Xuất chi tiết học sinh"),
-                             tr("Không tìm thấy học sinh cần xuất chi tiết."));
-        return;
-    }
-
-    const exporter::ExportError error = exporter::writeStudentDetailCsv(
-        filePath.toStdString(), students[static_cast<std::size_t>(studentIndex)]);
-    if (!error.ok()) {
-        QMessageBox::warning(
-            window_, tr("Xuất chi tiết học sinh"),
-            tr("Không ghi được tệp chi tiết học sinh.") + QStringLiteral("\n\n")
-                + QString::fromStdString(error.message));
+        qWarning().noquote() << "ScanController: CSV export failed:"
+                             << QString::fromStdString(error.message);
+        QMessageBox::warning(window_, tr("Xuất kết quả"),
+                             exportErrorMessage(error.code));
         return;
     }
     window_->statusBar()->showMessage(
-        tr("Đã xuất chi tiết học sinh ra %1.").arg(filePath));
+        tr("Đã xuất kết quả ra %1.").arg(filePath), 5000);
+}
+
+void ScanController::onExportStudentDetailRequested(const QString& filePath,
+                                                    exam_scanner::core::StudentResult student)
+{
+    const exporter::ExportError error =
+        exporter::writeStudentDetailCsv(toFilePath(filePath), student);
+    if (!error.ok()) {
+        qWarning().noquote() << "ScanController: student detail export failed:"
+                             << QString::fromStdString(error.message);
+        QMessageBox::warning(window_, tr("Xuất chi tiết học sinh"),
+                             exportErrorMessage(error.code));
+        return;
+    }
+    window_->statusBar()->showMessage(
+        tr("Đã xuất chi tiết học sinh ra %1.").arg(filePath), 5000);
 }
 
 void ScanController::onCameraExhausted()
@@ -302,6 +328,8 @@ void ScanController::onSessionReset(const QString& examCode, int questionCount)
 {
     window_->setExamInfo(examCode, questionCount);
     window_->sessionReset();
+    // A stale export message must not outlive the session it referred to.
+    window_->statusBar()->showMessage(QString());
 }
 
 void ScanController::onIdentityConfirmed(int pageId, const QString& name,

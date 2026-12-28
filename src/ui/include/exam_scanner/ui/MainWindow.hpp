@@ -154,9 +154,11 @@ signals:
     /// save dialog (spec 7.4). The destination is not opened by the UI.
     void exportResultsRequested(const QString& filePath);
     /// The results tree context menu's "Xuất chi tiết học sinh" action
-    /// was confirmed with a destination file. `studentIndex` indexes
-    /// completedStudents() and the matching top-level results row.
-    void exportStudentDetailRequested(const QString& filePath, int studentIndex);
+    /// was confirmed with a destination file. `student` is a snapshot
+    /// taken when the action was triggered, so a session reset while the
+    /// menu or save dialog is open cannot swap in a different student.
+    void exportStudentDetailRequested(const QString& filePath,
+                                      exam_scanner::core::StudentResult student);
 
 private:
     void createMenus();

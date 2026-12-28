@@ -1,5 +1,6 @@
 #include <exam_scanner/exporter/csv_export.hpp>
 
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -57,36 +58,60 @@ std::string csvRow(const std::vector<std::string>& cells)
     return row;
 }
 
-/// The Kết quả wording of one question (spec 7.2/7.4).
-std::string resultWord(const core::QuestionResult& answer)
+/// The two per-question outcome words of the detail CSV (spec 7.4).
+struct DetailWords {
+    std::string status;
+    std::string result;
+};
+
+/// The status column always wins: a question is "Đã trả lời" only when
+/// its status is Answered, and only then does isCorrect decide between
+/// "Đúng" and "Sai" (the same rule as StudentResult::correctCount()).
+/// Unanswered / Uncertain / Invalid questions leave the result cell
+/// empty: the status column already carries that information.
+DetailWords detailWords(const core::QuestionResult& answer)
 {
-    if (answer.isCorrect) {
-        return "Đúng";
-    }
     switch (answer.status) {
     case core::QuestionStatus::Answered:
-        return "Sai";
+        return {"Đã trả lời", answer.isCorrect ? "Đúng" : "Sai"};
     case core::QuestionStatus::Unanswered:
-        return "Bỏ trống";
+        return {"Bỏ trống", ""};
     case core::QuestionStatus::Uncertain:
-        return "Không xác định";
+        return {"Không xác định", ""};
     case core::QuestionStatus::Invalid:
-        return "Không hợp lệ";
+        return {"Không hợp lệ", ""};
     }
-    return "";
+    return {"", ""};
 }
 
-ExportError cannotOpen(const std::string& filePath)
+ExportError cannotOpen(const std::filesystem::path& filePath)
 {
     ExportError error;
     error.code = ExportErrorCode::CannotOpenFile;
-    error.message = "cannot open file for writing: " + filePath;
+    error.message = "cannot open file for writing: " + filePath.u8string();
     return error;
+}
+
+ExportError writeFailed(const std::filesystem::path& filePath)
+{
+    ExportError error;
+    error.code = ExportErrorCode::WriteFailed;
+    error.message = "failed to write file: " + filePath.u8string();
+    return error;
+}
+
+/// Flushes and closes `file`; any failure after a successful open is a
+/// write failure, not an open failure.
+template <typename Stream>
+bool closeAndCheck(Stream& file)
+{
+    file.close();
+    return !file.fail();
 }
 
 } // namespace
 
-ExportError writeStudentsCsv(const std::string& filePath,
+ExportError writeStudentsCsv(const std::filesystem::path& filePath,
                              const std::vector<core::StudentResult>& students)
 {
     if (students.empty()) {
@@ -114,14 +139,13 @@ ExportError writeStudentsCsv(const std::string& filePath,
                         std::to_string(student.unansweredCount()),
                         std::to_string(student.invalidCount())});
     }
-    file.flush();
-    if (!file) {
-        return cannotOpen(filePath);
+    if (!closeAndCheck(file)) {
+        return writeFailed(filePath);
     }
     return ExportError{};
 }
 
-ExportError writeStudentDetailCsv(const std::string& filePath,
+ExportError writeStudentDetailCsv(const std::filesystem::path& filePath,
                                   const core::StudentResult& student)
 {
     std::ofstream file(filePath, std::ios::binary | std::ios::trunc);
@@ -130,16 +154,17 @@ ExportError writeStudentDetailCsv(const std::string& filePath,
     }
 
     file << kUtf8Bom;
-    file << csvRow({"Câu", "Bài làm", "Đáp án", "Kết quả"});
+    file << csvRow({"Câu", "Bài làm", "Đáp án", "Trạng thái", "Kết quả"});
     for (const core::QuestionResult& answer : student.answers) {
+        const DetailWords words = detailWords(answer);
         file << csvRow({std::to_string(answer.questionNumber),
                         joinLetters(answer.selectedAnswers),
                         joinLetters(answer.correctAnswers),
-                        resultWord(answer)});
+                        words.status,
+                        words.result});
     }
-    file.flush();
-    if (!file) {
-        return cannotOpen(filePath);
+    if (!closeAndCheck(file)) {
+        return writeFailed(filePath);
     }
     return ExportError{};
 }

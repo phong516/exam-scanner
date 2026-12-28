@@ -103,6 +103,8 @@ ctest --test-dir out/build/<preset> -R core.version --output-on-failure
 | `capture.file_import` | `test_capture_file_import` | file enumeration, error paths, full pipeline from files |
 | `capture.camera_source` | `test_capture_camera_source` | camera listing and open-time error paths (no hardware required) |
 | `recognition.ocr` | `test_recognition_ocr` | VietOCR line recognition: exact fixture reads, ink-crop, blank/uniform images, malformed configs (needs the models; registered only when configured) |
+| `app.config`      | `test_app_config`      | the interim JSON exam-config loader: demo config round-trip, malformed JSON, key/layout incompatibilities |
+| `exporter.csv`    | `test_exporter_csv`    | CSV export bytes: UTF-8 BOM, Vietnamese headers, RFC 4180 quoting, CRLF line endings, both error paths |
 
 ## 7. Manual checklist — live camera (M5c)
 
