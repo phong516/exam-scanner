@@ -368,6 +368,27 @@ set_tests_properties(app.config PROPERTIES
 
 # ---------------------------------------------------------------------------
 
+# CSV export (M7). Pure C++17 over core types: byte-exact expectations
+# including the UTF-8 BOM, RFC 4180 quoting and CRLF line endings.
+
+add_executable(test_exporter_csv
+    exporter/test_csv.cpp
+)
+
+target_link_libraries(test_exporter_csv
+    PRIVATE
+        exam_scanner::exporter
+        exam_scanner::warnings
+)
+
+target_include_directories(test_exporter_csv
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
+)
+
+add_test(NAME exporter.csv COMMAND test_exporter_csv)
+
+# ---------------------------------------------------------------------------
+
 # VietOCR text-line recognizer (M6). Model-dependent: registered only
 # when the model directory is configured (windows-mingw sets it; other
 # presets can add it). CTest passes the model directory (argv[1]) and
