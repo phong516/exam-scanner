@@ -763,11 +763,6 @@ struct VietOcrTextRecognizer::Impl {
     OcrModelConfig config;
 };
 
-bool OcrError::ok() const noexcept
-{
-    return code == OcrErrorCode::None;
-}
-
 VietOcrTextRecognizer::VietOcrTextRecognizer(std::unique_ptr<Impl> impl)
     : impl_(std::move(impl))
 {

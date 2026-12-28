@@ -146,6 +146,19 @@ EXAM_TEST_CASE(recognizesVietnameseClassLine)
     recognizeFixture("class-line-vn.png", "Lớp 12A1");
 }
 
+EXAM_TEST_CASE(recognizesNameLineAtInfoBoxScale)
+{
+    // Rendered at the pixel size of a real student-info box on the
+    // deskewed page (see session.scan's OCR identity tests, which paste
+    // these into the sheet's info boxes).
+    recognizeFixture("name-line-box.png", "Nguyen Van An");
+}
+
+EXAM_TEST_CASE(recognizesClassLineAtInfoBoxScale)
+{
+    recognizeFixture("class-line-box.png", "12A1");
+}
+
 int main(int argc, char** argv)
 {
     if (argc < 3 || argv[1] == nullptr || argv[2] == nullptr || argv[1][0] == '\0'

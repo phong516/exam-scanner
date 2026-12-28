@@ -31,7 +31,7 @@ struct OcrError {
     /// are produced by the UI layer from `code`.
     std::string message;
 
-    bool ok() const noexcept;
+    bool ok() const noexcept { return code == OcrErrorCode::None; }
 };
 
 /// One recognized text line (spec 4.2).
