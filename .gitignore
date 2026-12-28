@@ -16,3 +16,7 @@ compile_commands.json
 # Operating systems
 Thumbs.db
 .DS_Store
+
+# Agents
+.opencode/
+opencode.jsonc
