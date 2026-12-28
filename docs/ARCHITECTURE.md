@@ -74,7 +74,7 @@ modules listed above it in the table (plus its third-party libraries).
 | `core`      | implemented   | —                           | —                 |
 | `app` / `ui`| partially     | all modules                 | Qt 6 Widgets      |
 | `grading`   | implemented   | `core`                      | —                 |
-| `storage`   | planned       | `core`                      | SQLite (via Qt SQL or sqlite3) |
+| `storage`   | planned       | `core`                      | Qt Core (INI-backed QSettings) |
 | `export`    | planned       | `core`                      | — (CSV stdlib only) |
 | `imaging`   | implemented   | `core`                      | OpenCV            |
 | `capture`   | partially     | `imaging`                   | OpenCV / Qt Multimedia |
@@ -197,9 +197,18 @@ public:
 
 ### 4.7 `storage` *(planned, M7)*
 
-SQLite persistence for answer keys, student rosters, results history,
-and scan sessions. Settings via `QSettings` (registry-free, INI-backed —
-keeps user data portable and avoids Windows registry entanglement).
+Application preferences, persisted as INI-backed `QSettings` (registry
+free, so user data stays portable and offline): the remembered camera
+device (a fixed-camera station reconnects automatically on launch), the
+OCR model directory, and the last exam-configuration path.
+
+**No database.** The requirements contract forbids it: "Do not
+introduce cloud services, online APIs, databases, or generative AI into
+the application" (PROJECT_SPEC.md section 2), and section 16 keeps
+local file exports as the only data-out path. An earlier revision of
+this section planned SQLite for results history; that plan is withdrawn
+as contradicting the contract, and scope control (section 16) rules out
+result history beyond the CSV exports anyway.
 
 ### 4.8 `export` *(planned, M7)*
 
