@@ -177,7 +177,7 @@ scanned sheets, real handwriting.
    §9 milestones incl. M8), threading §6.
 4. `docs/OCR-EVALUATION.md` — the M6 approach + dependency acquisition
    record (incl. det.onnx, unused until M8).
-5. `samples/de-thi-hoa-10-hk1-2023.md` — the real sample exam (M8
+5. `samples/de-thi-hoa-10-hk1-2022-2023.md` — the real sample exam (M8
    fixture source; truncated at Câu 8 — ask for the full file).
 6. `src/recognition/src/vietocr_text_recognizer.cpp` — the OCR pipeline
    (read before touching OCR); `src/session/src/scan_session.cpp` — the
