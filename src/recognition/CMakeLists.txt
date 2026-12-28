@@ -38,7 +38,11 @@ target_link_libraries(exam_scanner_recognition
 find_package(ONNXRuntime REQUIRED)
 
 add_library(exam_scanner_recognition_ocr STATIC
+    include/exam_scanner/recognition/page_text_reader.hpp
+    include/exam_scanner/recognition/text_line_detector.hpp
     include/exam_scanner/recognition/vietocr_text_recognizer.hpp
+    src/page_text_reader.cpp
+    src/text_line_detector.cpp
     src/vietocr_text_recognizer.cpp
     src/onnx_session.hpp
     src/onnx_session.cpp

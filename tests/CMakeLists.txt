@@ -451,4 +451,68 @@ if(EXAM_SCANNER_VIETOCR_MODELS)
             COMMENT "Copying onnxruntime.dll next to test_recognition_ocr"
         )
     endif()
+
+    # M8 E1: PP-OCR text-line detection on the rendered exam fixture.
+    add_executable(test_recognition_detector
+        recognition/test_text_line_detector.cpp
+    )
+
+    target_link_libraries(test_recognition_detector
+        PRIVATE
+            exam_scanner::recognition_ocr
+            opencv_imgcodecs
+            exam_scanner::warnings
+    )
+
+    target_include_directories(test_recognition_detector
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
+    )
+
+    add_test(NAME recognition.detector COMMAND test_recognition_detector
+        "${EXAM_SCANNER_VIETOCR_MODELS}" "${CMAKE_SOURCE_DIR}/tests/fixtures/exam")
+
+    set_tests_properties(recognition.detector PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${EXAM_SCANNER_ONNXRUNTIME_PATH}"
+    )
+
+    if(WIN32)
+        add_custom_command(TARGET test_recognition_detector POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${EXAM_SCANNER_ONNXRUNTIME_DLL}"
+                "$<TARGET_FILE_DIR:test_recognition_detector>"
+            COMMENT "Copying onnxruntime.dll next to test_recognition_detector"
+        )
+    endif()
+
+    # M8 E2: page text reader (det.onnx boxes + VietOCR per line).
+    add_executable(test_page_text_reader
+        recognition/test_page_text_reader.cpp
+    )
+
+    target_link_libraries(test_page_text_reader
+        PRIVATE
+            exam_scanner::recognition_ocr
+            opencv_imgcodecs
+            exam_scanner::warnings
+    )
+
+    target_include_directories(test_page_text_reader
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support
+    )
+
+    add_test(NAME recognition.page_ocr COMMAND test_page_text_reader
+        "${EXAM_SCANNER_VIETOCR_MODELS}" "${CMAKE_SOURCE_DIR}/tests/fixtures/exam")
+
+    set_tests_properties(recognition.page_ocr PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${EXAM_SCANNER_ONNXRUNTIME_PATH}"
+    )
+
+    if(WIN32)
+        add_custom_command(TARGET test_page_text_reader POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${EXAM_SCANNER_ONNXRUNTIME_DLL}"
+                "$<TARGET_FILE_DIR:test_page_text_reader>"
+            COMMENT "Copying onnxruntime.dll next to test_page_text_reader"
+        )
+    endif()
 endif()

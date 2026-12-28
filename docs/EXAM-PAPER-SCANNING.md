@@ -34,7 +34,8 @@ here is confirmed product direction from the user, not speculation.
 ## 2. Assets already available
 
 - `det.onnx` (PP-OCR text-line detection, Apache-2.0, SHA-256 verified,
-  downloaded in `exam-scanner-deps/vietocr-onnx/`, currently unused) —
+  downloaded in `exam-scanner-deps/vietocr-onnx/`, integrated 2026-12-28 as
+  `TextLineDetector`) —
   finds every text line's box on the page. Upstream README notes the
   DB post-processing parameters that worked best for Vietnamese:
   threshold 0.3, box threshold 0.5, unclip ratio 2.0.
@@ -83,16 +84,16 @@ here is confirmed product direction from the user, not speculation.
 
 ## 4. Build order (riskiest first, validated at each step)
 
-| Step | Deliverable | Gate |
-|------|-------------|------|
-| E1 | det.onnx integration: text-line boxes on a rendered exam page | boxes cover every printed line on the sample exam render |
-| E2 | VietOCR over detected lines | questions/options read correctly, diacritics intact |
-| E3 | Exam layout reconstruction | "Câu N → A–D positions" parsed correctly, sanity rules reject corrupted pages |
-| E4 | Colored-ink separation + circle detection | synthetic circled exams classified correctly; then REAL photographed papers |
-| E5 | Identity from the "Họ và tên" line | name/class read from page 1 |
-| E6 | Answer key import (CSV + typed dialog) | key round-trips into the session |
-| E7 | Multi-page student sessions | 3-page exam completes one student, duplicates still rejected |
-| E8 | Integration, UI status for exam mode, hardware pass | the manual checklist on real exam papers |
+| Step | Deliverable | Gate | Status |
+|------|-------------|------|--------|
+| E1 | det.onnx integration: text-line boxes on a rendered exam page | boxes cover every printed line on the sample exam render | ✅ Done 2026-12-28: 63 lines, 99.8% text-ink row / 98.8% pixel coverage (ruled table borders excluded), grayscale within parity tolerance — `recognition.detector` |
+| E2 | VietOCR over detected lines | questions/options read correctly, diacritics intact | ✅ Done 2026-12-28: all 8 "Câu" stems (anchored, number-boundary safe), 32/32 option lines (exactly 8 per letter A–D), header/name lines with diacritics; measured misreads recorded in docs/OCR-EVALUATION.md §M8 — `recognition.page_ocr` |
+| E3 | Exam layout reconstruction | "Câu N → A–D positions" parsed correctly, sanity rules reject corrupted pages | — |
+| E4 | Colored-ink separation + circle detection | synthetic circled exams classified correctly; then REAL photographed papers | — |
+| E5 | Identity from the "Họ và tên" line | name/class read from page 1 | — |
+| E6 | Answer key import (CSV + typed dialog) | key round-trips into the session | — |
+| E7 | Multi-page student sessions | 3-page exam completes one student, duplicates still rejected | — |
+| E8 | Integration, UI status for exam mode, hardware pass | the manual checklist on real exam papers | — |
 
 Offline fixture strategy: render the sample exam
 (`samples/de-thi-hoa-10-hk1-2022-2023.md`) to page images (its

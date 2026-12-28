@@ -91,3 +91,53 @@ diacritics) — ASCII and diacritic variants of a name line and a class
 line. Real-handwriting accuracy remains unmeasurable offline; the
 fixtures verify the pipeline (preprocessing, tensors, decode, vocab
 mapping), not handwriting robustness.
+
+## M8 E1/E2 measurement (2026-12-28): full-page exam OCR
+
+`det.onnx` (RapidOCR ONNX build of PaddleOCR PP-OCR DB detection) is
+integrated as `recognition::TextLineDetector`
+(`src/recognition/src/text_line_detector.cpp`): RGB conversion, aspect-
+preserving downscale to max side 960, round up to multiples of 32,
+ImageNet mean/std normalization, NCHW float32; DB post-processing with
+the upstream parameters (threshold 0.3, box score 0.5, unclip 2.0) over
+connected components of the binarized probability map. `PageTextReader`
+composes it with `VietOcrTextRecognizer` (detect → crop → recognize per
+line).
+
+Fixture: `tests/fixtures/exam/sample-exam-page.png` — a 2x-scale
+headless-Edge render of the real sample exam
+(`scripts/render-exam-fixture.ps1`), 1576×2491, ~50 px line height.
+
+Measured on that fixture (suites `recognition.detector`,
+`recognition.page_ocr`):
+
+- Detection: 63 text lines; 99.8% of text-ink rows and 98.8% of text-ink
+  pixels covered by boxes (1776 dark rows total, 283 ruled table-border
+  rows excluded from the gate — a text detector should not box ruled
+  lines); grayscale input detects 64 lines with 63/64 boxes matching a
+  color box at IoU > 0.5 (parity tolerance, not equality: gray pixels are
+  replicated to RGB, slightly changing the model input).
+- Recognition: all 8 "Câu N" stems (anchored match so "Câu 1" cannot be
+  satisfied by "Câu 10"), exactly 8 option lines per letter A/B/C/D
+  (32 total), the header block ("SỞ GD-ĐT QUẢNG NAM", "MÃ ĐỀ 301"), the
+  "Họ và tên:" line and most option texts read with diacritics intact;
+  per-line confidence typically 0.75–0.90.
+- Post-processing note: the DB score is the mean probability over the
+  filled candidate rectangle (not only the thresholded foreground
+  pixels) and the unclip distance derives from the rectangle's area —
+  matching upstream PaddleOCR `boxes_from_bitmap`. Scoring only the
+  foreground pixels passed two weak components (65 vs 63 lines) that the
+  upstream geometry correctly rejects.
+- Known misreads on this clean render (recorded, not gated): sentence-
+  final periods dropped or read as commas; "Ô" → "0" (zero) in "Ô số";
+  word-level errors in dense justified prose ("độ âm điện" → "độn",
+  "tính phi kim tăng dần" → "tính păng dần", "điện" → "điên", "bệnh" →
+  "bênh"); underlined options read in all-caps; the Câu 3 Pauli figures
+  (↑↓ arrows) and the Câu 5 chemical-equation option (⟶, superscripts)
+  decode to garbage at low confidence (0.1–0.4) — expected, they are not
+  text.
+- Conclusion: the E2 gate passes; structure needed by E3 (question
+  numbers, option letters + positions, "Họ và tên" anchor) is read
+  reliably on clean renders. Real photographed pages remain unmeasured
+  (E4 calibration); dense-prose word errors do not affect grading, which
+  depends only on layout structure and circled-option detection.
