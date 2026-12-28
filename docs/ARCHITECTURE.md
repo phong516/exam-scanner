@@ -73,12 +73,13 @@ modules listed above it in the table (plus its third-party libraries).
 |-------------|---------------|-----------------------------|-------------------|
 | `core`      | implemented   | —                           | —                 |
 | `app` / `ui`| partially     | all modules                 | Qt 6 Widgets      |
-| `grading`   | planned       | `core`                      | —                 |
+| `grading`   | implemented   | `core`                      | —                 |
 | `storage`   | planned       | `core`                      | SQLite (via Qt SQL or sqlite3) |
 | `export`    | planned       | `core`                      | — (CSV stdlib only) |
-| `imaging`   | planned       | `core`                      | OpenCV            |
-| `capture`   | planned       | `imaging`                   | OpenCV / Qt Multimedia |
-| `recognition` | planned     | `core`, `imaging`           | OpenCV, ONNX Runtime |
+| `imaging`   | implemented   | `core`                      | OpenCV            |
+| `capture`   | partially     | `imaging`                   | OpenCV / Qt Multimedia |
+| `recognition` | implemented | `core`, `imaging`          | OpenCV, ONNX Runtime |
+| `session`   | implemented   | `core`, `grading`, `imaging`, `recognition` | OpenCV |
 
 ### 4.1 `core` *(implemented)*
 
@@ -123,14 +124,14 @@ views (scan, review, results), and settings dialogs. It depends only on
 `core` types and module *interfaces*, never on OpenCV or ONNX Runtime
 directly.
 
-### 4.3 `grading` *(planned, M3)*
+### 4.3 `grading` *(implemented, M3)*
 
 Compares recognized answers against an `AnswerKey`, applies scoring rules
 (partial credit for multi-choice, per-question points), and produces
 `StudentResult` objects plus a class-level `GradeSummary`. Pure logic, no
 images, no Qt. This is the most unit-test-heavy module.
 
-### 4.4 `imaging` *(planned, M4)*
+### 4.4 `imaging` *(implemented, M4)*
 
 OpenCV pipeline over `cv::Mat`:
 
@@ -151,7 +152,7 @@ public:
 
 Also owns the fixture-based integration tests for sheet geometry.
 
-### 4.5 `capture` *(planned, M5)*
+### 4.5 `capture` *(partially implemented, M5)*
 
 Image acquisition, deliberately the only module that touches camera APIs:
 
@@ -164,12 +165,18 @@ public:
 };
 ```
 
-Two implementations planned: `CameraSource` (OpenCV `VideoCapture`
-first; Qt Multimedia only if it proves insufficient) and
-`FileImportSource` (batch import of images/PDFs). The UI never knows
-which is active.
+Two implementations planned: `FileImportSource` (batch import of images,
+implemented, M5a) and `CameraSource` (M5c). The UI never knows which is
+active.
 
-### 4.6 `recognition` *(planned, M4/M6)*
+Backend decision for `CameraSource` (settled 2026-12): the static
+OpenCV build in `exam-scanner-deps` has no `videoio` module and
+rebuilding it costs ~30 min, while Qt 6.8.3 Multimedia
+(`QMediaCaptureSession` + `QVideoSink`, ffmpeg/WMF plugins) is already
+in the verified kit — Qt Multimedia is the first backend. OpenCV
+`VideoCapture` remains the fallback if a Linux backend is needed later.
+
+### 4.6 `recognition` *(implemented for geometry, M4; OCR planned, M6)*
 
 Turns a preprocessed sheet + layout into `RecognizedAnswer`s.
 
@@ -199,6 +206,32 @@ keeps user data portable and avoids Windows registry entanglement).
 CSV export of results (stdlib-only CSV writer with quoting rules, RFC
 4180). PDF export (per-sheet annotated image) is a later extension and
 will be evaluated separately.
+
+### 4.9 `session` *(implemented, M5c part 2)*
+
+Headless orchestration of the whole scanning workflow over one exam
+code: frames from any `capture` source go through preprocessing, page
+tracking (duplicate prevention), recognition and grading, and the caller
+receives a value describing what happened — no callbacks, no Qt:
+
+```cpp
+class ScanSession {
+public:
+    ScanSession(core::AnswerKey answerKey, imaging::SheetLayout layout);
+    ScanOutcome processFrame(const cv::Mat& rawFrame,
+                             const std::string& studentName,
+                             const std::string& className);
+    int completedCount() const noexcept;
+};
+```
+
+`ScanOutcome` kinds: `StudentCompleted` (a `core::StudentResult` is
+attached and the page is archived in the tracker), `DuplicatePage`,
+`PageInProgress`, `PageUncertain`, `PreprocessFailed`,
+`RecognitionFailed`. The constructor rejects an answer key that cannot
+grade the layout's sheet (setup error); per-frame problems are values
+with English diagnostics. Student identity is caller-supplied until the
+OCR milestone (M6) replaces it.
 
 ## 5. Data flow (one sheet)
 

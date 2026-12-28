@@ -1,9 +1,9 @@
 # HANDOFF — Exam Scanner (Offline bài thi trắc nghiệm)
 
-Prepared 2026-12-27 for a model/provider handoff. Factual snapshot of the
-repository at commit `007c237` (M4 plus two independent-review remediation
-rounds). Persistent project rules live in `AGENTS.md`; the full
-requirements contract is `PROJECT_SPEC.md`.
+Prepared 2026-12-28 after a model/provider handoff. Factual snapshot of
+the repository at HEAD `fbfcef5` (M5 tracker + session, both
+independently reviewed and remediated). Persistent project rules live
+in `AGENTS.md`; the requirements contract is `PROJECT_SPEC.md`.
 
 ## 1. Project overview
 
@@ -14,129 +14,123 @@ English. Targets Windows 11 (first-class) and Ubuntu 26.04 (must remain
 possible). C++17, Qt 6 Widgets, CMake ≥ 3.21, OpenCV (image processing),
 ONNX Runtime (OCR only, M6).
 
-Layered architecture (details in `docs/ARCHITECTURE.md`): `core` (pure C++17,
-zero deps) ← `grading` (pure logic) ← `imaging` (OpenCV, owns `cv::Mat`) ←
-`recognition` (marks → `core::MarkState`) ← `ui` (Qt Widgets only) / `app`
-(composition root). Planned: `capture`, `storage`, `export`. Hard rules:
-no Qt/OpenCV/ONNX includes in core/grading; `cv::Mat` never crosses into
-core/grading/ui/app; expected failures are value error-structs, never
-exceptions across module boundaries.
+Layered architecture (docs/ARCHITECTURE.md §4, now including `session`):
+`core` (pure C++17, zero deps) ← `grading` (pure logic) ← `imaging`
+(OpenCV, owns `cv::Mat`) ← `recognition` (marks → `core::MarkState`) ←
+`session` (headless workflow) ← `ui` (Qt Widgets only) / `app`
+(composition root). Planned: `capture` camera part, `storage`, `export`.
+Hard rules: no Qt/OpenCV/ONNX includes in core/grading; `cv::Mat` never
+crosses into core/grading/ui/app; expected failures are value
+error-structs, never exceptions across module boundaries.
 
 ## 2. Implementation status
 
-Milestone roadmap (docs/ARCHITECTURE.md §9):
-
 | ID | Milestone | Status |
 |----|-----------|--------|
-| M1 | Foundation (build, presets, test harness, docs) | ✅ Done, verified |
-| M2 | Qt shell: Vietnamese menus (Tệp/Camera/Trợ giúp), splitter placeholders, About dialog | ✅ Done, verified; window launches, correct Unicode title |
-| M3 | Domain model + grading engine | ✅ Done, verified; spec §5/§6 rule tables fully encoded |
-| M4 | Imaging pipeline + geometry bubble recognition | ✅ Done, verified; camera-simulated end-to-end green; independently reviewed (Kimi reviewer) and remediated |
-| M5 | Capture: file import first, then camera | 🔶 M5a done (FileImportSource, reviewed); page tracking done (PageTracker, commit f4f4271, review pending); CameraSource not started |
+| M1–M4 | Foundation, Qt shell, domain+grading, imaging+recognition | ✅ Done, verified, reviewed |
+| M5 | Capture: file import, then camera; scanning workflow | 🔶 M5a done (file import); ScanSession done; PageTracker done+reviewed+remediated ×2; **CameraSource + UI wiring remain** |
 | M6 | ONNX OCR (student name/class) | ❌ Not started; approach decided (see §5) |
 | M7 | Storage + CSV export | ❌ Not started |
 
 Not started, tracked by spec (not yet assigned to a milestone commit):
-DOCX answer-key parsing (spec §3.1/§3.3), page tracking/duplicate
-prevention (§4.1), student-identity workflow (§4.2), session state and
-rescan workflow (§8), sounds, calibration UI. The `ui` module is a shell —
-menus exist but all actions except Thoát/Giới thiệu are placeholder no-ops.
+DOCX answer-key parsing (spec §3.1/§3.3), student-identity OCR workflow
+(§4.2), rescan workflow (§8), sounds, calibration UI, exam-config file
+format. The `ui` module is still a shell — all actions except
+Thoát/Giới thiệu are placeholders.
 
-## 3. Current task
+## 3. What just happened (commits since `db2e686`)
 
-No work is in flight; the working tree is clean. Remaining for **M5c**: only
-`CameraSource` (live camera behind `ISheetImageSource`) and wiring the
-pipeline (source → PageTracker → preprocessor → recognizer → grading)
-into a session/UI flow. Backend decision pending: Qt Multimedia
-(`QCamera`, no OpenCV rebuild — try first) vs OpenCV `VideoCapture`
-(~30 min rebuild adding `videoio`). PageTracker (imaging/page_tracker.hpp)
-is ready to consume: `consider(deskewed)` per frame, `markCurrentProcessed()`
-when a page completes.
+1. `8be04ee` **fix(imaging): compare only student ink in page tracking.**
+   The two failing suites from the previous handoff were fixed, but the
+   diagnosis in that handoff was incomplete. Measured with a scratch tool
+   (temporary, removed): the old whole-page ink comparison was dominated
+   by the shared printed template (~93% of ink pixels), so two *realistic*
+   sheets (one pencil fill per question) differed by only 0.03–0.09 —
+   overlapping the same-page noise band — meaning a second student would
+   be reported Uncertain/Duplicate and **never processed**. The
+   all-styles test fixture (every bubble marked) had masked this. The
+   tracker now requires the `SheetLayout` and compares ink only in the
+   bubble interiors (r ≤ 0.78), the exterior annulus (1.20–1.60 radii,
+   = the recognizer's probe box) and the student-info boxes, with the
+   printed outline carved out; a 1-px dilation tolerance absorbs warp
+   jitter; thumbnails are 512 px wide, regions drawn fixed-point.
+   Measured (synthetic sheets through simulated camera + real
+   preprocessor): same page ≤ 0.048; students answering independently at
+   random ≥ 0.26/0.39/0.37 (10/20/40q); sheets differing in 1/2/3 answers
+   0.10/0.20/0.28 (10q), proportionally less on longer sheets.
+   Thresholds: same ≤ 0.06, different ≥ 0.12. Also includes the previous
+   Kimi-review remediation (per-page ink threshold, hysteresis on
+   processed pages, ink-less pages → Uncertain, `markCurrentProcessed(
+   pageId)` stale-completion guard).
+2. `54690bb` **feat(session): ScanSession** — headless workflow, suite
+   `session.scan`. The previous handoff's `marksFor()` test bug was
+   fixed (`marksFor(int shift)`).
+3. Independent review round (see §7.5 for what failed), then:
+   - `e619c41` **fix(imaging)**: the ink limit was floored at 90, which
+     inverts for dark pages (paper ≤ 90 → whole page "ink" → any two dark
+     pages match); now follows the page's own brightness. Input-format
+     guard in `consider()`; config bounds (thumbnailWidth ≤ 4096,
+     memorySize ≤ 64, 64-bit histogram math); doc corrections; new tests
+     incl. different-handwriting-separates-identical-answers.
+   - `fbfcef5` **fix(session)**: constructor rejects an answer key that
+     cannot grade the layout (exam code, question count, option counts,
+     answer letters); preprocessor configured from the layout's aspect;
+     `markCurrentProcessed` guarded; retry policy documented.
+4. `docs/ARCHITECTURE.md`: module table statuses corrected, `session`
+   §4.9 added, capture §4.5 records the CameraSource backend decision.
 
-Pending review debt: commit `f4f4271` (PageTracker) was NOT reviewed by
-the Kimi reviewer (credit economy) — run a review round on it before
-building further on it: `git show f4f4271`.
+All four commits verified: configures, builds with **zero warnings**,
+**14/14 suites pass** on the Windows MinGW toolchain.
 
-## 4. Changes made (per milestone, all committed)
+## 4. Page-tracker facts the next agent must know
 
-- **M1** (`30b9d20`): root CMakeLists, presets, cmake/ helpers (warnings,
-  FindONNXRuntime), `src/core` (version), `app` stub, test harness
-  (`tests/support/TestMacros.hpp`, EXPECT_TRUE/EXPECT_EQ only), 2 docs.
-- **M2** (`c2aa76e`): `src/ui` (MainWindow), `app/main.cpp` → QApplication.
-- **M3** (`96577d6`): `src/core`: `question.hpp` (MarkState/QuestionType/
-  QuestionStatus/QuestionResult), `answer_key.{hpp,cpp}` (validation +
-  normalization, QuestionType derivation), `result.{hpp,cpp}` (StudentResult
-  computed aggregates). `src/grading`: `classify` (§5.1/§5.2 selection
-  rules), `grade` (scoreQuestion, gradeStudent with error channel).
-  64 new tests.
-- **M4** (`7add793` + review-remediation commit): `src/imaging`: `sheet_layout` (normalized template +
-  12-rule validation), `layout_mapper`, `sheet_preprocessor` (Otsu → quad →
-  warp, 90°-orientation rejection), `image_quality` (sharpness/brightness/
-  contrast p99−p1). `src/recognition`: `answer_recognizer`
-  (IAnswerRecognizer), `geometry_bubble_recognizer` (deterministic
-  classifier, documented thresholds in `BubbleClassifierConfig`).
-  Tests: synthetic sheet renderer
-  (`tests/support/SyntheticSheet.{hpp,cpp}`, 21 mark styles, deterministic
-  xorshift RNG), simulated camera, 5 new suites.
+- The metric and thresholds are **measured, not guessed**. The numbers
+  live in `page_tracker.hpp` (Config comments) and are pinned by
+  verdict-level tests in `tests/imaging/test_page_tracker.cpp`.
+- The all-styles fixture (`assignMarkStyles`) is a poor proxy for
+  duplicate detection: every bubble is marked, so template dilution
+  hides. When touching the tracker, also test with realistic sheets
+  (one fill per question) through `captured()` (simulated camera +
+  real preprocessor).
+- Two sheets whose answers differ in only a few questions are
+  physically near-identical: 1 answer → Uncertain (10q); on 20/40q
+  sheets 1–2 differing answers fall in the band or read as the same
+  page. **Different handwriting in the student-info boxes is what
+  separates them** (tested: `differentHandwritingSeparatesIdentical
+  Answers`). OCR identity (M6) will be the authoritative duplicate
+  check; the UI should surface "trùng bài?" warnings until then.
+- Ink-less pages give no evidence → Uncertain, never Duplicate.
+- All pages of a session must share pixel geometry (the preprocessor
+  outputs a fixed size); a different size is maximally different.
 
 ## 5. Technical decisions (settled — do not reopen without new evidence)
 
-1. **Toolchain = MinGW GCC 13.1 (Qt 6.8.3 installer) + CMake 3.30.5**, not
-   MSVC/vcpkg. MSVC is not installed; the `windows-msvc` preset is
-   unverified. Toolchain paths: `C:\Qt\Tools\mingw1310_64\bin`,
-   `C:\Qt\Tools\CMake_64\bin`, Qt kit `C:/Qt/6.8.3/mingw_64`.
-2. **OpenCV 4.14.0 static**, built from source with the same MinGW into
-   `C:/Users/phong/exam-scanner-deps/opencv` (modules: core, imgproc,
-   imgcodecs, calib3d; source kept in `exam-scanner-deps/opencv-src`).
-   The `windows-mingw` preset sets `CMAKE_PREFIX_PATH` to Qt + this prefix
-   and `OpenCV_STATIC=ON` (required: the pack-layout config only selects
-   `x64/mingw/staticlib` with it).
-3. **OCR (M6)**: use `duchoa1297/vietocr-onnx` models (Apache-2.0, SHA-256
-   pinned, VietOCR vgg_seq2seq encoder+decoder ONNX) with a hand-written
-   ONNX Runtime C++ pipeline using the ORT **C API** (links cleanly from
-   MinGW; avoids C++ ABI issues). Full rationale and reference inference
-   algorithm in `docs/OCR-EVALUATION.md`. Rejected:
-   `thigiacmaytinh/vietocr-cpp` (VS-solution-only, LibTorch, no CMake).
-   Only cropped student-info regions are OCR'd; `det.onnx` likely unneeded.
-4. **Test harness = minimal dependency-free macros**, not GTest/Qt Test
-   (grading/core tests must run with only a compiler). Upgrade path in
-   `docs/TESTING.md`.
-5. **Classifier design (M4)**, after empirical failure of the original and
-   one independent review round: Circled = dark ink in the annulus outside
-   the printed outline (r ∈ [1.18, 1.45] in bubble-radius units), NOT
-   radial thickness; Filled = interior ink ≥ 0.60 **and** angular
-   coverage ≥ 0.80 (a fill covers all directions from center; a single
-   stroke does not); Crossed = two ≥60°-apart interior strokes that BOTH
-   protrude outside the bubble through the full exterior probe window
-   **with ink at the outermost sample** (a real cross stroke reaches past
-   r = 1.5; an overfilled fill stops at ~0.78 coverage, a fill merged
-   with a ring never inks the outer end — measured) **plus a directionality
-   cap** (at most half the probe orientations may qualify as protruding
-   strokes: uniform blobs are not crosses); Empty = clean interior +
-   clean outer annulus + clean gap band (r ∈ [1.13, 1.18] at an ink
-   limit 80 gray levels below paper — measured under warp: blank and
-   traced-thin ≤ 0.61, a tight ring ≥ 0.86, threshold 0.75) + faint ink
-   < 0.30. Anything else → Uncertain; the classifier never guesses.
-   Configurations are bounds-checked (canonicalSize ≤ 1024,
-   crossSampleStep ≥ 0.01) — oversized/degenerate configs throw from the
-   constructor.
-6. **Fixture semantics**: `CircledTracedThin` (a ring retracing the printed
-   outline at the same weight) is physically indistinguishable from Blank
-   → expected `Empty` (documented in SyntheticSheet.cpp and the recognizer
-   header). `HalfFillStroke` renders at 0.26 radius-units — 0.47 genuinely
-   covered ~58% of the interior disk and read as a fill.
-7. **Error handling**: value error-structs with machine-readable enum codes
-   + English diagnostics; Vietnamese messages are produced by the UI layer
-   from the code. No exceptions for expected failures (constructor config
-   errors may throw std::invalid_argument — programming errors).
-8. **Quality metrics**: contrast = p99−p1 histogram range (p95−p5 reads ~0
-   on a mostly-blank answer sheet). Default thresholds
-   (maxMeanBrightness 240, minContrast 40) are tuned on synthetic images
-   only — recalibrate before trusting calibration gates on real cameras.
-9. **Git identity** is repo-local `OpenCode Agent <agent@opencode.invalid>`
-   (placeholder; user may want to change it).
+1. **Toolchain = MinGW GCC 13.1 (Qt 6.8.3 installer) + CMake 3.30.5**,
+   not MSVC/vcpkg. Paths: `C:\Qt\Tools\mingw1310_64\bin`,
+   `C:\Qt\Tools\CMake_64\bin`, kit `C:/Qt/6.8.3/mingw_64`.
+2. **OpenCV 4.14.0 static** built from source into
+   `C:/Users/phong/exam-scanner-deps/opencv` (core, imgproc, imgcodecs,
+   calib3d — **no videoio**; see §6 of ARCHITECTURE §4.5 for the
+   OpenCVModules quirk if it is ever rebuilt).
+3. **Camera backend = Qt Multimedia** (settled 2026-12, recorded in
+   ARCHITECTURE §4.5): the installed kit has Qt6Multimedia +
+   MultimediaWidgets and ffmpeg/WMF plugins; OpenCV videoio is absent
+   from the static build (~30 min rebuild). `QMediaCaptureSession` +
+   `QVideoSink`, frames converted `QVideoFrame::toImage()` → `cv::Mat`
+   (BGR) inside `capture`. OpenCV `VideoCapture` stays the fallback for
+   a future Linux backend.
+4. **OCR (M6)**: `duchoa1297/vietocr-onnx` models (Apache-2.0, SHA-256
+   pinned), ONNX Runtime **C API** from MinGW. Reference algorithm in
+   `docs/OCR-EVALUATION.md`.
+5. **Test harness** = minimal dependency-free macros (EXPECT_TRUE/
+   EXPECT_EQ), not GTest/Qt Test.
+6. **Classifier design (M4)**: annulus/cross/fill features — do not
+   touch without reading `geometry_bubble_recognizer.hpp` first.
+7. **Error handling**: value error-structs with enum codes; English
+   diagnostics; Vietnamese text produced by the UI layer from codes.
+8. **Git identity** is repo-local `OpenCode Agent <agent@opencode.invalid>`.
 
-## 6. Build and test status (verified 2026-12-27, this handoff)
+## 6. Build and test status (verified 2026-12-28, at HEAD `fbfcef5`)
 
 ```powershell
 $env:Path = "C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\CMake_64\bin;$env:Path"
@@ -145,117 +139,114 @@ cmake --build --preset windows-mingw
 ctest --preset windows-mingw
 ```
 
-Result (re-run for this handoff): configures, builds with **zero warnings**,
-**11/11 test suites pass** (core.version, support.framework, core.answer_key,
-core.result, grading.classify, grading.scoring, imaging.layout,
-imaging.preprocess, imaging.quality, recognition.classifier,
-recognition.pipeline). `ExamScanner.exe` launches and exits cleanly with
-window title `Phần mềm quét bài thi`.
+Zero warnings, 14/14 suites (core.version, support.framework,
+core.answer_key, core.result, grading.classify, grading.scoring,
+imaging.layout, imaging.preprocess, imaging.quality,
+imaging.page_tracker (16 cases), session.scan (4 cases),
+recognition.classifier, recognition.pipeline, capture.file_import).
+
+**Qt runtime note**: `ExamScanner.exe` imports Qt6Core/Gui/Widgets.dll
+from `C:\Qt\6.8.3\mingw_64\bin`, which is **not on PATH**. Launching
+the app (and any future Qt-linked test) needs that directory on PATH or
+deployed DLLs next to the exe. Handle via CMake test
+`ENVIRONMENT`/windeployqt during M5c.
 
 Not verified anywhere: `windows-msvc` preset, Linux presets, real camera
-frames, real scanned sheets, real handwriting, Vietnamese OCR accuracy.
+frames, real scanned sheets, real handwriting, Vietnamese OCR accuracy,
+and the tracker's thresholds under real-camera lighting (recalibrate
+per HANDOFF §4 before trusting them in production).
 
 ## 7. Known issues and failed approaches
 
-- **Ray-thickness "Circled" detection failed**: anti-aliasing + 3×3 blur +
-   resampling inflate the printed outline (nominal 0.13 units) to ~0.34
-   measured, past any threshold that also accepts hand-drawn rings — every
-   blank bubble classified as Circled. Fixed via the annulus feature (§5.5).
-   Do not reintroduce radial-thickness classification.
-- **`interiorNotFilled` cross shortcut failed**: two interior strokes ≥60°
-   apart (erased pencil residuals, a single thick stroke) read as Crossed.
-   Fixed by requiring protruding exterior strokes on both probes.
-- **p95−p5 contrast failed**: dark content is <5% of a page; both
-   percentiles sat on paper gray. Fixed to p99−p1.
-- **HalfFillStroke at 0.47 units was a de-facto fill** (58% interior ink).
-   Fixed to 0.26. If a future style tests "thick stroke" ambiguity, keep it
-   ≤ ~0.30 radius-units.
-- **OpenCV BUILD_LIST install quirk**: installing with
-   `-DBUILD_LIST=core,imgproc,imgcodecs,calib3d` omits `libprotobuf` and
-   `ade` artifacts that the generated `OpenCVModules.cmake` still
-   references → `find_package(OpenCV)` fails with "imported target
-   references file ... liblibprotobuf.a". Fix applied: build those targets
-   (`cmake --build <build> --target libprotobuf ade`) and copy
-   `build/3rdparty/lib/liblibprotobuf.a` + `libade.a` into
-   `opencv/x64/mingw/staticlib/`. If OpenCV is ever rebuilt, redo this.
-- **Manual g++ links of OpenCV static libs** need `-lole32 -luuid` and
-   zlib *after* IlmImf (link order). Via CMake targets this is handled
-   automatically.
-- **Background shell commands with an explicit timeout get killed** — run
-   long builds in the foreground (they auto-move to background after the
-   wait) or without a timeout parameter.
-- **A camera frame rotated 12° + 0.14 perspective puts page corners outside
-   the canvas** — preprocessor correctly rejects with PaperTruncated. Test
-   scenarios must keep the page in-frame (≤ ~10° / ≤ 0.06 on the default
-   1500×2000 canvas).
-- **Orientation limits (from the independent review)**: a page presented
-   ~90° sideways is rejected with `PageOrientation` (edge-length aspect
-   check, rotation-angle independent). A page presented **180° upside-down
-   is geometrically undetectable** with the default symmetric corner
-   calibration marks and is warped to an upside-down "successful" result —
-   callers must present sheets roughly upright; content-based orientation
-   detection (or asymmetric calibration marks in future templates) is
-   future work. Crosses drawn entirely inside the bubble (strokes not
-   protruding) classify as Uncertain, not Crossed — conservative by design.
-- **Subagent reports are unreliable**: one claimed tests passed that were
-   never registered in `tests/CMakeLists.txt` (M3), two ended with
-   truncated/garbled reports (M4). Always verify: read the diff, build,
-   run ctest yourself before committing.
+1. **The whole-page ink metric failed for realistic sheets** (§3.1) —
+   fixed by region-restricted comparison. Do not re-add whole-page
+   comparison.
+2. **Integer-rounded region drawing leaked outline ink** into the
+   regions (+20% stable ink, diluting the mismatch). The tracker draws
+   fixed-point (`shift = 4`). Keep fixed-point if the geometry changes.
+3. **Ray-thickness "Circled" detection failed** (M4) — see the previous
+   handoff's reasoning; the annulus feature is the fix. Do not
+   reintroduce.
+4. **p95−p5 contrast failed**; p99−p1 is the fix.
+5. **`opencode/agents/reviewer.md` points at model `opencode/kimi-k3.1-pro`,
+   which is unavailable on the current provider** — the review round was
+   performed by the read-only `explorer` agent instead. The user should
+   update that agent config (it is an uncommitted, user-authored change;
+   do not commit it without asking).
+6. **Subagent reports are unreliable** (historical): verify every claim
+   by reading the diff, rebuilding and running ctest yourself.
+7. **Background shell commands with an explicit timeout get killed** —
+   run long builds in the foreground (they auto-move to background
+   after the wait).
+8. A camera frame rotated 12° + 0.14 perspective puts page corners
+   outside the canvas → preprocessor correctly rejects with
+   PaperTruncated; test scenarios keep the page in-frame (≤ ~10° /
+   ≤ 0.06 on the default 1500×2000 canvas).
+9. **180° upside-down pages are geometrically undetectable** with
+   symmetric calibration marks; content-based orientation detection is
+   future work.
 
 ## 8. Next actions (ordered)
 
-1. **M5a — `src/capture` skeleton**: `ISheetImageSource` interface per
-   ARCHITECTURE.md §4.5 + `FileImportSource` (enumerate image files from a
-   directory, yield frames; PDF import can be deferred). Unit tests with
-   the existing synthetic renderer writing temp PNGs (link
-   `opencv_imgcodecs`; already built).
-2. **M5b — wire a minimal end-to-end path**: file image → SheetPreprocessor
-   → GeometryBubbleRecognizer → grading (`toQuestionMarks` field-copy, see
-   `tests/recognition/test_pipeline.cpp` for the pattern). This can be a
-   headless test first; UI wiring after.
-3. **Camera backend decision (needs a real camera present)**: OpenCV
-   `VideoCapture` requires rebuilding OpenCV with `videoio` (re-run the
-   source build with the module added — remember the libprotobuf/ade fix)
-   vs Qt Multimedia `QCamera` (no OpenCV rebuild; new Qt module
-   dependency). Recommend trying Qt Multimedia first since OpenCV rebuild
-   is ~30 min.
-4. **M5c — `CameraSource`** + page tracking/duplicate prevention (spec
-   §4.1: image-similarity or geometry-based tracking, not just delays).
-5. **M6 — OCR** per `docs/OCR-EVALUATION.md`: download pinned models,
-   ONNX Runtime via the C API (FindONNXRuntime.cmake exists), implement
-   encoder/decoder greedy decode from the reference loop in the doc.
-6. **M7 — storage (SQLite/QSettings) + CSV export (RFC 4180, UTF-8 BOM)**.
-7. Along the way: DOCX answer-key parsing (§3.3 suggests ZIP + QXmlStreamReader),
-   answer-sheet template authoring (§3.2 requires a user-facing layout
-   configuration mechanism when the exam DOCX is unavailable — do not guess
-   coordinates), session/rescan workflows (§8), UI results table (§7.2).
+1. **M5c remainder — `CameraSource`** in `src/capture` behind
+   `ISheetImageSource` (`next()` blocking pull, `describe()`), Qt
+   Multimedia backend per ARCHITECTURE §4.5: own `QThread` + event
+   loop, `QMediaCaptureSession` + `QVideoSink`, convert frames to BGR
+   `cv::Mat`, keep only the latest frame (drop-oldest), `listCameras()`
+   returning plain strings, camera errors → sticky exhausted + error
+   struct, pause/resume must not look like failures (spec §9). Keep the
+   public header Qt-free (pimpl). Split CMake targets so
+   `capture.file_import` stays Qt-free; camera tests need a
+   QCoreApplication + Qt bin on PATH (test `ENVIRONMENT`).
+2. **M5c UI wiring of ScanSession**: worker thread (ARCHITECTURE §6: no
+   blocking on the UI thread; queued signals; drop outdated frames),
+   preview widget with the red/green paper border from
+   `PreprocessResult::corners` (exposed via ScanOutcome — needs a small
+   session API addition), camera menu actions (Chọn camera / Tạm dừng /
+   Tiếp tục / Kết nối lại), results table per spec §7.2, status text per
+   §4.3, `Phiên làm việc mới` per §10. Sounds (spec §4.3) need assets —
+   synthesize WAVs at runtime or ship files.
+3. **Exam-config gap**: the app has no way to obtain an `AnswerKey` +
+   `SheetLayout`. Nearest honest step: a JSON exam-config loader in
+   `app` (Qt Core JSON, plain coordinates) + `Mở cấu hình đề thi…`
+   menu action; DOCX parsing (spec §3) comes later.
+4. **M6 — OCR** per `docs/OCR-EVALUATION.md`; replaces caller-supplied
+   student identity in ScanSession and becomes the authoritative
+   duplicate check.
+5. **M7 — storage (SQLite/QSettings) + CSV export (RFC 4180, UTF-8 BOM).**
+6. Along the way: DOCX answer-key parsing, template authoring UX
+   (spec §3.2 — never guess coordinates), rescan workflow (§8).
 
 ## 9. Git state
 
-- Branch: `feature/project-foundation` (has never been merged to `main`;
-  `main` sits at `d0d07ec` "init").
-- HEAD: `007c237` "fix(recognition): close residual config-validation
-  gaps from review verification". M4 review history: `7add793` (M4),
-  `0f5ca15` (first review round), `007c237` (verification round).
-- Working tree clean except untracked harness-injected
-  `.opencode/skills/{grill-me,grilling,handoff}/` — leave them untracked.
+- Branch: `feature/project-foundation` (never merged to `main`; `main`
+  at `d0d07ec` "init").
+- HEAD: `fbfcef5`. Recent: `e619c41` tracker review fixes, `54690bb`
+  ScanSession, `8be04ee` tracker redesign+remediation, `db2e686` docs
+  (older handoff), `f4f4271` PageTracker M5c-1, `23a128d`/`2660c8f` M5a,
+  M4 review chain before that.
+- **Working tree**: `HANDOFF.md` modified (this rewrite) and
+  `.opencode/agents/*.md` modified (**user-authored provider migration;
+  leave unstaged unless the user says otherwise**). Untracked:
+  `.opencode/skills/{grill-me,grilling,handoff}/` (harness-injected,
+  leave untracked).
 - No stashes.
 
 ## 10. Important files (inspect first)
 
-1. `PROJECT_SPEC.md` — the requirements contract (Vietnamese UI rules,
-   MarkState semantics, scoring rules, workflow details).
-2. `docs/ARCHITECTURE.md` — module map, dependency rules, milestone table,
-   interface sketches (§4.5 capture, §4.6 recognition).
-3. `docs/OCR-EVALUATION.md` — M6 approach + reference inference algorithm.
-4. `CMakePresets.json` — the verified `windows-mingw` preset (paths,
-   OpenCV_STATIC).
-5. `src/recognition/include/.../geometry_bubble_recognizer.hpp` — the
-   classifier's documented feature/threshold design (read before touching
-   classification).
-6. `tests/support/SyntheticSheet.hpp` — mark-style matrix and expected
-   states; the ground truth for recognition tests.
-7. `tests/recognition/test_pipeline.cpp` — the render→distort→preprocess→
-   recognize→grade pattern that M5 should reuse.
+1. `PROJECT_SPEC.md` — requirements contract (Vietnamese UI rules,
+   MarkState semantics, scoring, workflow, feedback sounds §4.3,
+   camera error handling §9, new-session §10, threading §14).
+2. `docs/ARCHITECTURE.md` — module map (incl. `session` §4.9), capture
+   §4.5 (backend decision), threading §6, milestone table §9.
+3. `src/imaging/include/exam_scanner/imaging/page_tracker.hpp` — the
+   measured metric/threshold design; read before touching tracking.
+4. `src/session/include/exam_scanner/session/scan_session.hpp` — the
+   workflow API the M5c UI will drive.
+5. `tests/support/SyntheticSheet.hpp` — fixtures; note
+   `assignMarkStyles` cycles styles, so the seed is a rotation offset
+   mod 21 (adjacent seeds look alike).
+6. `CMakePresets.json` — the verified `windows-mingw` preset.
+7. `docs/OCR-EVALUATION.md` — M6 approach.
 8. `AGENTS.md` — persistent agent rules (no sandboxes, repo-only edits,
-  delegation policy).
+   delegation policy, git rules).
