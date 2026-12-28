@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <utility>
 
@@ -13,12 +14,19 @@ namespace {
 
 /// Ink is darker than the page's own paper level by this many gray levels
 /// (the recognizer's darkDelta calibration). The paper level is the 80th
-/// percentile of the thumbnail histogram: the page is mostly paper.
+/// percentile of the thumbnail histogram: the page is mostly paper. The
+/// limit follows the page's own brightness all the way down (floored at 1
+/// only so a pure-black-noise page cannot turn into ink): an unusually
+/// dark exposure is still segmented correctly, and a page so dark that
+/// nothing is darker than paper-45 simply has no ink left to compare.
 constexpr int kPaperPercentile = 80;
 constexpr int kInkDelta = 45;
-/// Ink limit never rises above this, so a thumbnail without bright paper
-/// (an all-dark page) does not turn entirely into ink.
-constexpr int kMaxInkLimit = 90;
+constexpr int kMinInkLimit = 1;
+
+/// Bounded so the percentile accumulation cannot overflow int and the
+/// per-frame comparison cost stays proportional to a sane page count.
+constexpr int kMaxThumbnailWidth = 4096;
+constexpr int kMaxMemorySize = 64;
 
 /// The tracked-region mask is drawn in fixed-point coordinates so the
 /// narrow outline-exclusion band stays accurate at thumbnail resolution.
@@ -33,13 +41,15 @@ int toFixed(double value)
 bool isValidConfig(const PageTracker::Config& config)
 {
     return config.thumbnailWidth >= 8
+           && config.thumbnailWidth <= kMaxThumbnailWidth
            && std::isfinite(config.samePageMaxMismatch)
            && config.samePageMaxMismatch >= 0.0
            && config.samePageMaxMismatch <= 1.0
            && std::isfinite(config.changedPageMinMismatch)
            && config.changedPageMinMismatch > config.samePageMaxMismatch
            && config.changedPageMinMismatch <= 1.0
-           && config.memorySize >= 1;
+           && config.memorySize >= 1
+           && config.memorySize <= kMaxMemorySize;
 }
 
 /// Draws a filled ellipse (or erases one) in fixed-point coordinates.
@@ -130,8 +140,8 @@ PageTracker::PageInk PageTracker::pageInk(const cv::Mat& deskewed) const
             ++histogram[line[column]];
         }
     }
-    const int total = thumbnail.rows * thumbnail.cols;
-    int accumulated = 0;
+    const std::int64_t total = static_cast<std::int64_t>(thumbnail.rows) * thumbnail.cols;
+    std::int64_t accumulated = 0;
     int paperLevel = 255;
     for (int value = 0; value < 256; ++value) {
         accumulated += histogram[value];
@@ -140,14 +150,16 @@ PageTracker::PageInk PageTracker::pageInk(const cv::Mat& deskewed) const
             break;
         }
     }
-    const int inkLimit = std::max(paperLevel - kInkDelta, kMaxInkLimit);
+    const int inkLimit = std::max(paperLevel - kInkDelta, kMinInkLimit);
 
     PageInk ink;
     cv::Mat mask;
     cv::threshold(thumbnail, mask, static_cast<double>(inkLimit), 255.0, cv::THRESH_BINARY_INV);
     cv::bitwise_and(mask, trackedRegionMask(thumbnail.size()), ink.ink);
-    const cv::Mat kernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(3, 3));
-    cv::dilate(ink.ink, ink.near, kernel);
+    // One-pixel dilation, shared by every comparison.
+    static const cv::Mat nearKernel =
+        cv::getStructuringElement(cv::MORPH_RECT, cv::Size(3, 3));
+    cv::dilate(ink.ink, ink.near, nearKernel);
     return ink;
 }
 
@@ -183,7 +195,11 @@ double PageTracker::mismatch(const PageInk& a, const PageInk& b) const
 PageConsideration PageTracker::consider(const cv::Mat& deskewed)
 {
     PageConsideration result;
-    if (deskewed.empty()) {
+    if (deskewed.empty() || deskewed.depth() != CV_8U
+        || (deskewed.channels() != 1 && deskewed.channels() != 3
+            && deskewed.channels() != 4)) {
+        // Nothing usable to compare (no image, or a format the pipeline
+        // never produces); reported as no evidence rather than guessing.
         result.verdict = PageVerdict::Uncertain;
         return result;
     }

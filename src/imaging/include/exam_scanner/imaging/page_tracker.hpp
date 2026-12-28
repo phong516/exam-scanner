@@ -41,8 +41,11 @@ struct PageConsideration {
 /// plus the student-info boxes (handwritten name and class).
 inline constexpr double kTrackedInteriorRadius = 0.78;
 inline constexpr double kTrackedExteriorMinRadius = 1.20;
-/// The exterior annulus reaches the recognizer's probe box, which the layout
-/// validation guarantees to be free of neighbouring bubbles.
+/// The exterior annulus reaches the recognizer's probe box. Layout
+/// validation guarantees that box to be free of neighbouring printed
+/// bubbles; a neighbour's hand-drawn ring can still reach into the
+/// annulus when spacing is near the validated minimum, but such ink is
+/// shared by both compared pages and only dilutes the ratio slightly.
 inline constexpr double kTrackedExteriorMaxRadius = kBubbleRoiScale;
 
 /// Distinguishes newly presented pages from pages already seen or
@@ -63,11 +66,24 @@ inline constexpr double kTrackedExteriorMaxRadius = kBubbleRoiScale;
 /// between is Uncertain. A small ring of processed pages is kept so a page
 /// presented again after processing is reported as Duplicate.
 ///
-/// Known limit: two sheets whose marks differ in only one or two answers
-/// are physically almost the same image. They are reported Uncertain or
-/// Duplicate unless their student-info boxes carry different handwriting;
-/// identity-based duplicate detection (student name and class, M6) is the
-/// authoritative check once OCR lands.
+/// Known limit: two sheets whose answers differ in only a few questions
+/// are physically almost the same image; a 10-question sheet differing in
+/// one answer lands in the Uncertain band, and for longer sheets one or
+/// two differing answers fall in the band or read as the same page.
+/// Different handwriting in the student-info boxes separates such
+/// sheets (it is compared too); identity-based duplicate detection
+/// (student name and class, M6) is the authoritative check once OCR
+/// lands.
+///
+/// Preconditions and conventions:
+/// - `consider()` accepts 8-bit grayscale/BGR/BGRA pages. All pages of
+///   a session must share one pixel geometry (the preprocessor outputs a
+///   fixed size); a page of a different size is maximally different.
+/// - A page with no ink in the tracked regions gives no evidence: two
+///   such pages cannot be told apart and read as Uncertain, so an
+///   ink-less page is never reported Duplicate.
+/// - Bubble regions must be at least a few pixels across at thumbnail
+///   scale (the recognizer rejects layouts that small anyway).
 ///
 /// Pure image comparison; no camera and no timing. Not thread-safe
 /// (the scanning pipeline serializes frames before calling it).
@@ -77,7 +93,8 @@ public:
         /// Thumbnail width in pixels (height follows the page aspect). At
         /// 512 a printed bubble is about 12 px across, so the interior and
         /// exterior bands rasterize with under 10% error; at 256 the
-        /// excluded outline band is only about one pixel wide.
+        /// excluded outline band is only about one pixel wide. Bounded
+        /// (8..4096) so the histogram accumulation cannot overflow.
         int thumbnailWidth = 512;
         /// Ink-mismatch fraction at or below this value means "the same
         /// page". Measured on synthetic sheets through the simulated camera
@@ -86,14 +103,17 @@ public:
         /// whose thin rings and strokes flicker most under warp jitter).
         double samePageMaxMismatch = 0.06;
         /// Ink-mismatch fraction at or above this value means "a different
-        /// page". Measured: two students' sheets with unrelated answers
-        /// mismatch at least 0.26 (10 questions), 0.39 (20) and 0.37 (40);
-        /// 10-question sheets differing in one, two or three answers
-        /// mismatch 0.10, 0.20 and 0.28, so only the one-answer case is
-        /// ambiguous. Longer sheets shrink these figures in proportion
-        /// (a 40-question sheet differing in three answers: 0.08).
+        /// page". Measured on 10/20/40-question sheets with one fill per
+        /// question: two students answering independently at random
+        /// mismatch at least 0.26/0.39/0.37 (the closest pairs still share
+        /// many answers); sheets differing in one, two or three answers
+        /// mismatch 0.10/0.20/0.28 at 10 questions, and proportionally
+        /// less on longer sheets (0.03/0.06/0.08 at 40), so sheets that
+        /// differ in only a few answers stay in or below the band.
         double changedPageMinMismatch = 0.12;
         /// How many processed pages are remembered for duplicate checks.
+        /// Bounded (1..64): every remembered page costs one comparison per
+        /// frame.
         int memorySize = 8;
     };
 

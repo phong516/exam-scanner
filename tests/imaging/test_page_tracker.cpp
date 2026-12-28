@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <vector>
 
+using exam_scanner::imaging::NormalizedRect;
 using exam_scanner::imaging::PageConsideration;
 using exam_scanner::imaging::PageTracker;
 using exam_scanner::imaging::PageVerdict;
@@ -94,6 +95,29 @@ bool throwsInvalidArgument(const PageTracker::Config& config)
         return true;
     }
     return false;
+}
+
+/// Draws a deterministic dark zigzag stroke across a student-info box:
+/// a stand-in for handwriting, which differs between students even when
+/// their marks do not.
+void drawHandwriting(cv::Mat& page, const NormalizedRect& box,
+                     std::uint64_t seed)
+{
+    const SyntheticSheetGeometry geometry;
+    const double x0 = box.x * geometry.pageWidth;
+    const double y0 = box.y * geometry.pageHeight;
+    const double width = box.width * geometry.pageWidth;
+    const double height = box.height * geometry.pageHeight;
+    exam_scanner::test::TestRng rng(seed);
+    cv::Point previous(static_cast<int>(x0 + 0.05 * width),
+                       static_cast<int>(y0 + 0.5 * height));
+    for (int stroke = 1; stroke <= 12; ++stroke) {
+        const cv::Point next(
+            static_cast<int>(x0 + (0.05 + 0.9 * stroke / 12.0) * width),
+            static_cast<int>(y0 + (0.25 + 0.5 * rng.uniform()) * height));
+        cv::line(page, previous, next, cv::Scalar(30), 2, cv::LINE_AA);
+        previous = next;
+    }
 }
 
 } // namespace
@@ -301,6 +325,18 @@ EXAM_TEST_CASE(invalidSetupIsRejected)
         threw = true;
     }
     EXPECT_TRUE(threw);
+
+    PageTracker::Config hugeThumbnail;
+    hugeThumbnail.thumbnailWidth = 4097;
+    EXPECT_TRUE(throwsInvalidArgument(hugeThumbnail));
+
+    PageTracker::Config hugeMemory;
+    hugeMemory.memorySize = 65;
+    EXPECT_TRUE(throwsInvalidArgument(hugeMemory));
+
+    PageTracker::Config zeroMemory;
+    zeroMemory.memorySize = 0;
+    EXPECT_TRUE(throwsInvalidArgument(zeroMemory));
 }
 
 EXAM_TEST_CASE(studentsWithUnrelatedAnswersAreDistinctPages)
@@ -383,6 +419,71 @@ EXAM_TEST_CASE(sheetsDifferingInAFewAnswersAreNotConfidentlyNew)
     const PageConsideration threeAnswers = tracker.consider(answerSheet(withChangedAnswers(answers, 3)));
     EXPECT_TRUE(threeAnswers.verdict == PageVerdict::NewPage);
     EXPECT_EQ(threeAnswers.pageId, 2);
+}
+
+EXAM_TEST_CASE(darkExposureIsStillTracked)
+{
+    // Review finding: the ink limit used to be floored at 90, so paper
+    // at gray 80 or below turned entirely into ink and every dark page
+    // matched every other. The limit now follows the page's own
+    // brightness: paper 80 (a dark exposure), printed outline 10 and the
+    // darker mark styles (marker 15, rings 25) still segment, and two
+    // different sheets are still distinct pages.
+    SyntheticSheetGeometry dark;
+    dark.paperGray = 80;
+    dark.printedGray = 10;
+    const SheetLayout layout = sheetLayout(dark);
+    const cv::Mat first =
+        renderSheet(layout, assignMarkStyles(kQuestions, kOptions, 11));
+    const cv::Mat second =
+        renderSheet(layout, assignMarkStyles(kQuestions, kOptions, 37));
+
+    PageTracker tracker(layout);
+    EXPECT_TRUE(tracker.consider(first).verdict == PageVerdict::NewPage);
+    cv::Mat noisy = first.clone();
+    exam_scanner::test::addSensorNoise(noisy, 4.0, 5);
+    EXPECT_TRUE(tracker.consider(noisy).verdict == PageVerdict::SameCurrent);
+    EXPECT_TRUE(tracker.consider(second).verdict == PageVerdict::NewPage);
+}
+
+EXAM_TEST_CASE(unsupportedImageFormatsAreUncertain)
+{
+    // Formats the pipeline never produces must be reported as "no
+    // evidence", not crash OpenCV's converters. Color pages (BGR/BGRA)
+    // are legitimate input and must be accepted.
+    PageTracker tracker(sheetLayout());
+
+    const cv::Mat sixteenBit(900, 640, CV_16UC1, cv::Scalar(120));
+    EXPECT_TRUE(tracker.consider(sixteenBit).verdict == PageVerdict::Uncertain);
+
+    const cv::Mat twoChannel(900, 640, CV_8UC2, cv::Scalar(30, 30));
+    EXPECT_TRUE(tracker.consider(twoChannel).verdict == PageVerdict::Uncertain);
+
+    const cv::Mat color(900, 640, CV_8UC3, cv::Scalar(30, 30, 30));
+    EXPECT_TRUE(tracker.consider(color).verdict == PageVerdict::NewPage);
+}
+
+EXAM_TEST_CASE(differentHandwritingSeparatesIdenticalAnswers)
+{
+    // Two students answered identically; only their handwritten names
+    // differ. The student-info boxes are part of the comparison, so the
+    // second sheet is still a new page - the handwriting is what makes
+    // near-identical answer sheets distinguishable before OCR (M6).
+    const SheetLayout layout = sheetLayout();
+    std::vector<int> answers(kQuestions);
+    for (int question = 0; question < kQuestions; ++question) {
+        answers[static_cast<std::size_t>(question)] = (question * 2) % kOptions;
+    }
+    cv::Mat first = answerSheet(answers);
+    cv::Mat second = answerSheet(answers);
+    const NormalizedRect nameBox = layout.studentInfoBoxes[0].bounds;
+    drawHandwriting(first, nameBox, 1);
+    drawHandwriting(second, nameBox, 2);
+
+    PageTracker tracker(layout);
+    EXPECT_TRUE(tracker.consider(first).verdict == PageVerdict::NewPage);
+    EXPECT_TRUE(tracker.markCurrentProcessed(1));
+    EXPECT_TRUE(tracker.consider(second).verdict == PageVerdict::NewPage);
 }
 
 int main()
