@@ -81,6 +81,10 @@ rehearsal-confirmed pipeline, not an approximation:
 
 - **Toolchain**: `windows-latest`, Qt 6.8.3 (`win64_mingw`) with Qt's MinGW
   13.1.0 tools, installed via `jurplel/install-qt-action` to `C:\Qt`.
+  The `qtmultimedia` addon module is installed alongside the base Qt
+  archive (it is not included by default and `src/capture` requires it);
+  `dir: 'C:/'` puts Qt at `C:\Qt\6.8.3\mingw_64` because the action
+  appends `Qt` to `dir`.
 - **Dependencies**: `scripts/ci/setup-windows-ci-deps.ps1` downloads,
   SHA-256-verifies and assembles everything under `out/ci-deps` (cached by
   `actions/cache`): the official ONNX Runtime 1.32.0 win-x64 release, the

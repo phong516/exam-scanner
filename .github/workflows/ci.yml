@@ -51,15 +51,21 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Qt 6.8.3 (win64_mingw) with the MinGW 13.1.0 tools
+      # `dir` is the parent of the Qt directory: 'C:/' installs Qt into
+      # C:\Qt\6.8.3\mingw_64 (the layout the rest of the workflow and
+      # deploy-portable.ps1 expect). Qt Multimedia is an addon module, not
+      # part of the base Qt archive, so it must be requested explicitly;
+      # the action's cache key includes the module list.
+      - name: Install Qt 6.8.3 (win64_mingw) with Qt Multimedia and the MinGW 13.1.0 tools
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
           host: 'windows'
           target: 'desktop'
           arch: 'win64_mingw'
+          modules: 'qtmultimedia'
           tools: 'tools_mingw1310'
-          dir: 'C:\Qt'
+          dir: 'C:/'
           cache: true
 
       - name: Restore the dependency cache (OpenCV / ONNX Runtime / models)
