@@ -53,17 +53,17 @@ jobs:
 
       # `dir` is the parent of the Qt directory: 'C:/' installs Qt into
       # C:\Qt\6.8.3\mingw_64 (the layout the rest of the workflow and
-      # deploy-portable.ps1 expect). Qt Multimedia is an addon module, not
-      # part of the base Qt archive, so it must be requested explicitly;
-      # the action's cache key includes the module list.
-      - name: Install Qt 6.8.3 (win64_mingw) with Qt Multimedia and the MinGW 13.1.0 tools
+      # deploy-portable.ps1 expect). Qt Multimedia and Qt PDF are addon
+      # modules, not part of the base Qt archive, so they must be requested
+      # explicitly; the action's cache key includes the module list.
+      - name: Install Qt 6.8.3 (win64_mingw) with Qt Multimedia, Qt PDF and the MinGW 13.1.0 tools
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
           host: 'windows'
           target: 'desktop'
           arch: 'win64_mingw'
-          modules: 'qtmultimedia'
+          modules: 'qtmultimedia qtpdf'
           tools: 'tools_mingw1310'
           dir: 'C:/'
           cache: true
