@@ -58,8 +58,10 @@ class PreviewWidget;
 /// Layout: a vertical splitter with the camera area on top (live preview
 /// with paper border, status label, current-student row) and the results
 /// tree below (one top-level item per completed student, expandable to
-/// the per-question answer table, spec §7.2). The status bar keeps the
-/// initial "Sẵn sàng" message.
+/// the per-question answer rows, spec §7.2; each child row states its
+/// own Vietnamese labels and spans all columns, since a QTreeWidget
+/// cannot have per-level headers). The status bar keeps the initial
+/// "Sẵn sàng" message.
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
@@ -111,8 +113,12 @@ public slots:
 
     /// Stores the enumerated camera devices for the "Chọn camera" dialog.
     /// Parallel lists: descriptions shown to the operator, ids emitted
-    /// back through cameraSelectRequested().
-    void setCameraDevices(const QStringList& descriptions, const QStringList& ids);
+    /// back through cameraSelectRequested(). `currentDeviceId` is the
+    /// camera currently in use; it is preselected in the dialog, so
+    /// accepting the dialog without changing the selection keeps that
+    /// camera instead of switching to the first one.
+    void setCameraDevices(const QStringList& descriptions, const QStringList& ids,
+                          const QString& currentDeviceId = QString());
 
     /// OCR mode: the pipeline read a new page's student info but is not
     /// confident enough (spec 4.2). Shows a modal dialog prefilled with
@@ -208,6 +214,9 @@ private:
     std::vector<exam_scanner::core::StudentResult> completedStudents_;
     QStringList cameraDescriptions_;
     QStringList cameraIds_;
+    /// Id of the camera in use (empty when none is known); preselected in
+    /// the "Chọn camera" dialog.
+    QString currentCameraId_;
     QString lastCompletedName_;
     int questionCount_ = 0;
     /// Last text-shown status (used to keep the completion message).

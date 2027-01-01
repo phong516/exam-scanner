@@ -15,6 +15,7 @@
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QDebug>
 #include <QDir>
 #include <QFileInfo>
 #include <QMessageBox>
@@ -139,16 +140,24 @@ int main(int argc, char* argv[])
     window.show();
 
     if (!configError.empty()) {
-        QMessageBox::critical(&window, QStringLiteral("Lỗi cấu hình đề thi"),
-                              QStringLiteral("Không nạp được cấu hình đề thi.")
-                                  + QStringLiteral("\n\n")
-                                  + QString::fromStdString(configError));
+        // The loader's English diagnostic goes to the log only; the
+        // dialog stays Vietnamese (spec 1: every user-facing message is
+        // Vietnamese). main() has no QObject context, so the user-facing
+        // literals go through QCoreApplication::translate().
+        qWarning().noquote() << "ExamScanner: exam config load failed:"
+                             << QString::fromStdString(configError);
+        QMessageBox::critical(
+            &window,
+            QCoreApplication::translate("MainWindow", "Lỗi cấu hình đề thi"),
+            QCoreApplication::translate("MainWindow",
+                                        "Không nạp được cấu hình đề thi."));
     } else if (!config) {
         // No exam loaded: the operator can watch the preview but no
         // grading can happen; make that state visible (spec 1: every
         // user-facing message is Vietnamese).
-        window.statusBar()->showMessage(
-            QStringLiteral("Chưa nạp cấu hình đề thi — dùng Tệp → Mở cấu hình đề thi…"));
+        window.statusBar()->showMessage(QCoreApplication::translate(
+            "MainWindow",
+            "Chưa nạp cấu hình đề thi — dùng Tệp → Mở cấu hình đề thi…"));
     }
 
     const int exitCode = app.exec();

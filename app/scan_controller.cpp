@@ -98,7 +98,10 @@ void ScanController::ensureWorker()
         return;
     }
 
-    thread_ = new QThread(this);
+    // Deliberately unparented: shutdown() is the only deleter. Parenting
+    // the thread to the controller would let ~QObject destroy a still
+    // running QThread, which Qt treats as a fatal error.
+    thread_ = new QThread();
     worker_ = new PipelineWorker();
     worker_->moveToThread(thread_);
 
@@ -153,12 +156,13 @@ void ScanController::start(const std::optional<ExamConfig>& config,
         descriptions.append(QString::fromStdString(device.description));
         ids.append(QString::fromStdString(device.id));
     }
-    window_->setCameraDevices(descriptions, ids);
-
     // Fixed-camera station (ARCHITECTURE 4.7): reconnect the camera the
     // operator last selected when it is still present. Queued after
     // initOcr/applyConfig above; a missing device leaves the app Idle.
     const QString rememberedId = settings_->cameraDeviceId();
+    // Pass the remembered device so the camera dialog preselects it.
+    window_->setCameraDevices(descriptions, ids, rememberedId);
+
     if (!rememberedId.isEmpty() && ids.contains(rememberedId)) {
         QMetaObject::invokeMethod(worker_, "openCamera", Qt::QueuedConnection,
                                   Q_ARG(QString, rememberedId));
@@ -170,14 +174,12 @@ void ScanController::openConfigFile(const QString& filePath)
     ExamConfigError error;
     const std::optional<ExamConfig> loaded = loadExamConfig(filePath, error);
     if (!loaded) {
-        // Vietnamese message first (spec 1: all user-facing text is
-        // Vietnamese); the loader's English diagnostic is appended as
-        // detail for logs and support.
-        const QString message =
-            tr("Không nạp được cấu hình đề thi.")
-            + QStringLiteral("\n\n")
-            + QString::fromStdString(error.message);
-        QMessageBox::critical(window_, tr("Lỗi cấu hình đề thi"), message);
+        // English diagnostics go to the log only; the dialog stays
+        // Vietnamese (spec 1: all user-facing text is Vietnamese).
+        qWarning().noquote() << "ScanController: exam config load failed:"
+                             << QString::fromStdString(error.message);
+        QMessageBox::critical(window_, tr("Lỗi cấu hình đề thi"),
+                              tr("Không nạp được cấu hình đề thi."));
         return;
     }
 
@@ -211,8 +213,12 @@ void ScanController::shutdown()
             // pump blocks inside CameraSource::next() (the source's
             // stall deadline bounds that, but a hard hang must not take
             // the whole process down). If the thread still will not
-            // stop, leak worker and thread: the process is exiting, and
-            // deleting a running thread's objects would crash.
+            // stop, leak worker and thread on purpose: the thread is not
+            // a QObject child of anything (see ensureWorker()), so it is
+            // truly orphaned here and nothing will delete it while it
+            // runs — a running QThread must never be destroyed, Qt makes
+            // that a fatal error. The process is exiting and the OS
+            // reclaims both.
             if (!thread_->wait(5000)) {
                 qWarning("ScanController: the pipeline thread did not stop "
                          "within 5 s; leaving it to process exit");
@@ -271,7 +277,7 @@ void ScanController::onCameraStopRequested()
 
 void ScanController::onCameraReconnectRequested()
 {
-    // The worker emits OpeningCamera immediately, then Running or
+    // The worker emits Reconnecting immediately, then Running or
     // CameraError once the device actually reopens.
     if (worker_ != nullptr) {
         QMetaObject::invokeMethod(worker_, "reopenCamera", Qt::QueuedConnection);
@@ -342,9 +348,11 @@ void ScanController::onCameraExhausted()
 
 void ScanController::onConfigError(const QString& message)
 {
+    // The worker reports an English exception diagnostic: log it, keep
+    // the dialog Vietnamese (spec 1).
+    qWarning().noquote() << "ScanController: exam config rejected:" << message;
     QMessageBox::critical(window_, tr("Lỗi cấu hình đề thi"),
-                          tr("Không nạp được cấu hình đề thi.")
-                              + QStringLiteral("\n\n") + message);
+                          tr("Không nạp được cấu hình đề thi."));
 }
 
 void ScanController::onStudentReady(const exam_scanner::core::StudentResult& student)
@@ -381,11 +389,12 @@ void ScanController::onIdentityCancelled(int pageId)
 
 void ScanController::onOcrUnavailable(const QString& message)
 {
+    // English diagnostic from the OCR loader: log only, Vietnamese dialog.
+    qWarning().noquote() << "ScanController: OCR models unavailable:" << message;
     QMessageBox::warning(
         window_, tr("Nhận dạng ký tự"),
         tr("Không nạp được mô hình nhận dạng ký tự — thông tin học sinh "
-           "sẽ được nhập thủ công.")
-            + QStringLiteral("\n\n") + message);
+           "sẽ được nhập thủ công."));
 }
 
 } // namespace exam_scanner::app

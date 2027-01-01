@@ -349,11 +349,13 @@ void MainWindow::studentCompleted(const exam_scanner::core::StudentResult& stude
     }
 
     // Per-question answer rows (spec 7.2): Câu / Bài làm / Đáp án /
-    // Kết quả, reusing the tree's columns.
+    // Kết quả. The tree's columns belong to the student summary above
+    // ("Học sinh / Lớp / Mã đề / Kết quả / Không xác định") and a
+    // QTreeWidget cannot carry a second header row, so each child row
+    // states its own labels in column 0 and is spanned across all
+    // columns; otherwise the labels would sit under the wrong headers.
     for (const exam_scanner::core::QuestionResult& answer : student.answers) {
         auto* questionItem = new QTreeWidgetItem(studentItem);
-
-        questionItem->setText(0, tr("Câu %1").arg(answer.questionNumber));
 
         QString selected;
         for (std::size_t i = 0; i < answer.selectedAnswers.size(); ++i) {
@@ -362,7 +364,6 @@ void MainWindow::studentCompleted(const exam_scanner::core::StudentResult& stude
             }
             selected += QString::fromStdString(answer.selectedAnswers[i]);
         }
-        questionItem->setText(1, selected);
 
         QString correct;
         for (std::size_t i = 0; i < answer.correctAnswers.size(); ++i) {
@@ -371,7 +372,6 @@ void MainWindow::studentCompleted(const exam_scanner::core::StudentResult& stude
             }
             correct += QString::fromStdString(answer.correctAnswers[i]);
         }
-        questionItem->setText(2, correct);
 
         // Status wins over isCorrect (same rule as correctCount()):
         // Đúng/Sai only for Answered questions.
@@ -385,14 +385,22 @@ void MainWindow::studentCompleted(const exam_scanner::core::StudentResult& stude
             break;
         case exam_scanner::core::QuestionStatus::Uncertain:
             statusText = tr("Không xác định");
-            questionItem->setForeground(3, QBrush(QColor(0xC6, 0x28, 0x28)));
+            questionItem->setForeground(0, QBrush(QColor(0xC6, 0x28, 0x28)));
             break;
         case exam_scanner::core::QuestionStatus::Invalid:
             statusText = tr("Không hợp lệ");
-            questionItem->setForeground(3, QBrush(QColor(0xC6, 0x28, 0x28)));
+            questionItem->setForeground(0, QBrush(QColor(0xC6, 0x28, 0x28)));
             break;
         }
-        questionItem->setText(3, statusText);
+        // An unanswered question has no selected letters; "—" keeps the
+        // "Bài làm" field readable instead of leaving it blank.
+        questionItem->setText(
+            0, tr("Câu %1 — Bài làm: %2 — Đáp án: %3 — Kết quả: %4")
+                   .arg(QString::number(answer.questionNumber),
+                        selected.isEmpty() ? QStringLiteral("—") : selected,
+                        correct.isEmpty() ? QStringLiteral("—") : correct,
+                        statusText));
+        questionItem->setFirstColumnSpanned(true);
     }
 
     lastCompletedName_ = QString::fromStdString(student.name);
@@ -438,10 +446,12 @@ void MainWindow::setExamInfo(const QString& examCode, int questionCount)
                                    : QString());
 }
 
-void MainWindow::setCameraDevices(const QStringList& descriptions, const QStringList& ids)
+void MainWindow::setCameraDevices(const QStringList& descriptions, const QStringList& ids,
+                                  const QString& currentDeviceId)
 {
     cameraDescriptions_ = descriptions;
     cameraIds_ = ids;
+    currentCameraId_ = currentDeviceId;
 }
 
 void MainWindow::identityNeeded(int pageId, const QString& nameGuess,
@@ -528,14 +538,25 @@ void MainWindow::showAboutDialog()
         tr("Giới thiệu"),
         tr("<b>Phần mềm quét bài thi</b><br>"
            "Phiên bản %1<br><br>"
-           "Ứng dụng quét và chấm điểm bài thi trắc nghiệm, hoạt động hoàn toàn ngoại tuyến.")
+           "Ứng dụng quét và chấm điểm bài thi trắc nghiệm, hoạt động hoàn toàn ngoại tuyến."
+           "<br><br>"
+           "Chương trình sử dụng Qt, OpenCV, ONNX Runtime và mô hình VietOCR "
+           "(các thư viện mã nguồn mở).")
             .arg(version));
 }
 
 void MainWindow::chooseCamera()
 {
     if (cameraDescriptions_.isEmpty() || cameraIds_.isEmpty()) {
-        QMessageBox::warning(this, tr("Chọn camera"), tr("Không tìm thấy camera."));
+        // Instance form: the standard buttons would render in English
+        // ("OK"), so the only button gets its Vietnamese text.
+        QMessageBox warning(this);
+        warning.setIcon(QMessageBox::Warning);
+        warning.setWindowTitle(tr("Chọn camera"));
+        warning.setText(tr("Không tìm thấy camera."));
+        warning.setStandardButtons(QMessageBox::Ok);
+        warning.button(QMessageBox::Ok)->setText(tr("Đóng"));
+        warning.exec();
         return;
     }
 
@@ -546,13 +567,31 @@ void MainWindow::chooseCamera()
     auto* layout = new QVBoxLayout(&dialog);
     auto* combo = new QComboBox(&dialog);
     combo->addItems(cameraDescriptions_);
+    combo->setAccessibleName(tr("Chọn camera"));
+    // Preselect the camera in use: accepting the dialog without touching
+    // the list must keep that camera, not fall back to the first one.
+    if (!currentCameraId_.isEmpty()) {
+        const int currentIndex =
+            static_cast<int>(cameraIds_.indexOf(currentCameraId_));
+        if (currentIndex >= 0 && currentIndex < combo->count()) {
+            combo->setCurrentIndex(currentIndex);
+        }
+    }
     layout->addWidget(combo);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
                                          &dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("Chọn"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Hủy"));
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    dialog.exec();
+
+    // Cancel, Esc and the window close button are not a choice: the
+    // highlighted row must not reach the pipeline (which would persist
+    // it as the selected camera).
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
 
     const int index = combo->currentIndex();
     if (index >= 0 && index < cameraIds_.size()) {
@@ -562,23 +601,38 @@ void MainWindow::chooseCamera()
 
 void MainWindow::startNewSession()
 {
-    const QMessageBox::StandardButton reply = QMessageBox::question(
-        this, tr("Phiên làm việc mới"),
-        tr("Bắt đầu phiên làm việc mới? Kết quả hiện tại chưa xuất sẽ bị mất."),
-        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-    if (reply == QMessageBox::Yes) {
-        // The pipeline acknowledges with sessionReset(); the results are
-        // cleared there, so a completion still in flight cannot land in
-        // the "new" session.
-        emit newSessionRequested();
+    // Instance form with explicit buttons: the standard Yes/No buttons
+    // would render in English. "Hủy" stays the default so Enter/Esc never
+    // discards the current results.
+    QMessageBox confirm(this);
+    confirm.setIcon(QMessageBox::Question);
+    confirm.setWindowTitle(tr("Phiên làm việc mới"));
+    confirm.setText(tr("Bắt đầu phiên làm việc mới? Kết quả hiện tại chưa xuất sẽ bị mất."));
+    QPushButton* startButton = confirm.addButton(tr("Bắt đầu"), QMessageBox::YesRole);
+    QPushButton* cancelButton = confirm.addButton(tr("Hủy"), QMessageBox::NoRole);
+    confirm.setDefaultButton(cancelButton);
+    confirm.setEscapeButton(cancelButton);
+    confirm.exec();
+
+    if (confirm.clickedButton() != startButton) {
+        return;
     }
+    // The pipeline acknowledges with sessionReset(); the results are
+    // cleared there, so a completion still in flight cannot land in
+    // the "new" session.
+    emit newSessionRequested();
 }
 
 void MainWindow::exportResults()
 {
     if (completedStudents_.empty()) {
-        QMessageBox::warning(this, tr("Xuất kết quả"),
-                             tr("Chưa có học sinh nào hoàn thành."));
+        QMessageBox warning(this);
+        warning.setIcon(QMessageBox::Warning);
+        warning.setWindowTitle(tr("Xuất kết quả"));
+        warning.setText(tr("Chưa có học sinh nào hoàn thành."));
+        warning.setStandardButtons(QMessageBox::Ok);
+        warning.button(QMessageBox::Ok)->setText(tr("Đóng"));
+        warning.exec();
         return;
     }
 
@@ -593,7 +647,7 @@ void MainWindow::showResultsContextMenu(const QPoint& pos)
 {
     QTreeWidgetItem* item = resultsTree_->itemAt(pos);
     // Only student rows (top-level items) have a detail export; question
-    // rows share columns but no action of their own.
+    // rows carry their own labels but no action of their own.
     if (item == nullptr || item->parent() != nullptr) {
         return;
     }

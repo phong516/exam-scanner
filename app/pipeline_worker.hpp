@@ -102,8 +102,8 @@ public slots:
     void stopCamera();
 
     /// Closes the current camera handle and reopens the last selected
-    /// device (PROJECT_SPEC.md §9). Emits statusReady(OpeningCamera)
-    /// while reopening.
+    /// device (PROJECT_SPEC.md §9). Emits statusReady(Reconnecting)
+    /// while reopening, then Running/CameraError from the open itself.
     void reopenCamera();
 
     /// Stops all work: closes the camera, drops the session and emits
@@ -116,15 +116,18 @@ public slots:
     /// identity fields.
     void initOcr();
 
-    /// OCR mode: grades the pending page with the operator-confirmed
-    /// identity. `expectedPageId` comes from the IdentityNeeded outcome;
-    /// a stale confirmation (a different page became pending) is
-    /// rejected by the session without touching it.
+    /// Grades the pending page with the operator-confirmed identity
+    /// (OCR mode or a blank manual identity parked for confirmation).
+    /// `expectedPageId` comes from the IdentityNeeded outcome; a stale
+    /// confirmation (a different page became pending) is rejected by
+    /// the session without touching it. When the session rejects the
+    /// identity as blank/whitespace-only, the page stays pending and
+    /// identityNeeded() is re-emitted so the dialog can reopen.
     void confirmIdentity(int expectedPageId, const QString& name, const QString& className);
 
-    /// OCR mode: drops the pending page (the operator cancelled the
-    /// confirmation and will remove the sheet). `expectedPageId` guards
-    /// against stale cancellations the same way.
+    /// Drops the pending page (the operator cancelled the confirmation
+    /// and will remove the sheet). `expectedPageId` guards against
+    /// stale cancellations the same way.
     void dropPendingPage(int expectedPageId);
 
 signals:
@@ -156,8 +159,11 @@ signals:
     /// previous session cannot land in the new one.
     void sessionReset(const QString& examCode, int questionCount);
 
-    /// OCR mode: a new page's student info was read but not confidently
-    /// enough (spec 4.2); the operator must confirm or correct it.
+    /// A page's student identity needs the operator: an OCR read that
+    /// was not confident enough (spec 4.2) or a blank manual identity
+    /// waiting for confirmation. The operator must confirm or cancel;
+    /// on a blank/whitespace rejection this signal re-fires so the
+    /// confirmation dialog reopens prefilled.
     void identityNeeded(int pageId, const QString& nameGuess, const QString& classGuess,
                         double confidence);
 
