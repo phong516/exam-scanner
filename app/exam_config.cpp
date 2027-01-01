@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -189,7 +190,10 @@ std::optional<ExamConfig> loadExamConfig(const QString& filePath, ExamConfigErro
             if (character.isSpace() || character == QLatin1Char(',')) {
                 continue;
             }
-            raw.correctAnswers.push_back(QString(character).toStdString());
+            // Stored normalized to uppercase, matching core's own
+            // normalization of answer letters ("a" and "A" are the same
+            // option).
+            raw.correctAnswers.push_back(QString(character.toUpper()).toStdString());
         }
         rawAnswers.push_back(std::move(raw));
     }
@@ -335,9 +339,11 @@ std::optional<ExamConfig> loadExamConfig(const QString& filePath, ExamConfigErro
                             + std::to_string(number));
         }
         for (const std::string& answer : config.key.entries[i].correctAnswers) {
+            // Case-insensitive, like core::validateAnswerKey: a lowercase
+            // letter is a valid option letter and must not fail here.
             const int letter = answer.empty()
                 ? -1
-                : static_cast<unsigned char>(answer[0]) - 'A';
+                : std::toupper(static_cast<unsigned char>(answer[0])) - 'A';
             if (letter < 0 || letter >= options) {
                 return fail(error, "correct answer of question "
                                        + std::to_string(number)

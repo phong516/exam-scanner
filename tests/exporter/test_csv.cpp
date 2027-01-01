@@ -86,6 +86,38 @@ std::filesystem::path detailPath()
            / "exam_scanner_test_detail.csv";
 }
 
+/// The summary header line every summary export starts with: UTF-8 BOM,
+/// Vietnamese column names, CRLF.
+const std::string kSummaryHeader =
+    "\xEF\xBB\xBF"
+    "Học sinh,Lớp,Mã đề,Số câu đúng,Tổng số câu,Không xác định,Bỏ trống,"
+    "Không hợp lệ\r\n";
+
+/// The complete summary CSV for one student with the given identity and
+/// no answers (so only the identity cells are under test), read back
+/// byte for byte. The temporary file is removed before returning.
+std::string summaryFileFor(const std::string& name, const std::string& className,
+                           const std::string& examCode)
+{
+    StudentResult student;
+    student.name = name;
+    student.className = className;
+    student.examCode = examCode;
+
+    const std::filesystem::path path = summaryPath();
+    std::filesystem::remove(path);
+
+    const exam_scanner::exporter::ExportError error =
+        writeStudentsCsv(path, {student});
+    EXPECT_TRUE(error.ok());
+    if (!error.ok()) {
+        return std::string();
+    }
+    const std::string content = readFile(path);
+    std::filesystem::remove(path);
+    return content;
+}
+
 } // namespace
 
 EXAM_TEST_CASE(summaryMatchesTheSpecFormatByteForByte)
@@ -247,6 +279,49 @@ EXAM_TEST_CASE(unicodeDestinationPathRoundTrips)
     }
 
     std::filesystem::remove_all(directory);
+}
+
+/// Regression (audit M-3): spreadsheet formula injection. A cell whose
+/// first character is '=', '+', '-', '@', tab or CR is evaluated as a
+/// formula by Excel/LibreOffice; such a cell is prefixed with a single
+/// quote so the application shows the value as literal text. Every
+/// other cell keeps its exact previous bytes, and the RFC 4180 quoting
+/// stays unchanged (it applies to the neutralized value). The UTF-8 BOM
+/// and the Vietnamese header are unchanged as well.
+EXAM_TEST_CASE(formulaStartingCellsAreNeutralized)
+{
+    // '=' name that also holds a quote and a comma: neutralized AND
+    // RFC 4180 quoted (embedded quotes doubled).
+    EXPECT_EQ(summaryFileFor("=HYPERLINK(\"http://x\",\"x\")", "12A1", "101"),
+              kSummaryHeader
+                  + "\"'=HYPERLINK(\"\"http://x\"\",\"\"x\"\")\",12A1,101,0,0,0,0,0\r\n");
+
+    // '+' name: the prefix alone neutralizes it, no quoting needed.
+    EXPECT_EQ(summaryFileFor("+1+1", "12A1", "101"),
+              kSummaryHeader + "'+1+1,12A1,101,0,0,0,0,0\r\n");
+
+    // '-' class name.
+    EXPECT_EQ(summaryFileFor("Nguyễn Văn An", "-2+3", "101"),
+              kSummaryHeader + "Nguyễn Văn An,'-2+3,101,0,0,0,0,0\r\n");
+
+    // '@' exam code.
+    EXPECT_EQ(summaryFileFor("Nguyễn Văn An", "12A1", "@SUM(A1)"),
+              kSummaryHeader + "Nguyễn Văn An,12A1,'@SUM(A1),0,0,0,0,0\r\n");
+
+    // Tab-leading name: neutralized by the prefix only. RFC 4180 does
+    // not require quoting for a tab, so the cell stays unquoted.
+    EXPECT_EQ(summaryFileFor("\tTab", "12A1", "101"),
+              kSummaryHeader + "'\tTab,12A1,101,0,0,0,0,0\r\n");
+
+    // CR-leading name: neutralized by the prefix, and RFC 4180 quoting
+    // applies on top because the value contains a carriage return.
+    EXPECT_EQ(summaryFileFor("\r=1+1", "12A1", "101"),
+              kSummaryHeader + "\"'\r=1+1\",12A1,101,0,0,0,0,0\r\n");
+
+    // A safe Vietnamese name is byte-identical to before: no prefix, no
+    // quoting.
+    EXPECT_EQ(summaryFileFor("Nguyễn Văn An", "12A1", "101"),
+              kSummaryHeader + "Nguyễn Văn An,12A1,101,0,0,0,0,0\r\n");
 }
 
 EXAM_TEST_CASE(nothingToExportIsReported)
