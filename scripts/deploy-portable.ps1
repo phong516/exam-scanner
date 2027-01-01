@@ -35,10 +35,18 @@ foreach ($required in @(
         (Join-Path $repo 'configs\demo-12q-101.json'),
         (Join-Path $repo 'configs\demo-12q-101-blank.png'),
         (Join-Path $repo 'configs\demo-12q-101-example.png'),
-        (Join-Path $VietocrDir 'vietocr_encoder.onnx'))) {
+        (Join-Path $VietocrDir 'vietocr_encoder.onnx'),
+        (Join-Path $VietocrDir 'vietocr_decoder.onnx'),
+        (Join-Path $VietocrDir 'vietocr.json'))) {
     if (-not (Test-Path $required)) {
         throw "missing prerequisite: $required (build first, and generate the demo sheets)"
     }
+}
+
+# det.onnx is only used by the future exam-paper OCR mode, which the current
+# app does not load: warn, but do not fail the bundle.
+if (-not (Test-Path (Join-Path $VietocrDir 'det.onnx'))) {
+    Write-Warning "det.onnx is missing from $VietocrDir; exam-paper OCR will be unavailable in the bundle."
 }
 
 if (Test-Path $deploy) {

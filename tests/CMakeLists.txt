@@ -361,6 +361,26 @@ add_test(NAME capture.file_import COMMAND test_capture_file_import)
 # on PATH at run time.
 find_package(Qt6 REQUIRED COMPONENTS Core)
 
+# Qt's DLL directory, derived from the linked Qt6::Core import location so
+# the Qt-linked tests find Qt's runtime wherever Qt is installed on any
+# machine (spec §2: avoid hardcoded Windows paths). The plain property
+# resolves for single-config generators (the verified MinGW presets); the
+# config-specific fallbacks keep multi-config generators usable.
+get_target_property(EXAM_SCANNER_QT6_CORE_RUNTIME Qt6::Core IMPORTED_LOCATION)
+if(NOT EXAM_SCANNER_QT6_CORE_RUNTIME)
+    foreach(config IN ITEMS RELEASE RELWITHDEBINFO DEBUG MINSIZEREL)
+        get_target_property(EXAM_SCANNER_QT6_CORE_RUNTIME
+            Qt6::Core IMPORTED_LOCATION_${config})
+        if(EXAM_SCANNER_QT6_CORE_RUNTIME)
+            break()
+        endif()
+    endforeach()
+endif()
+if(NOT EXAM_SCANNER_QT6_CORE_RUNTIME)
+    message(FATAL_ERROR "Qt6::Core import location not found; Qt6 was not resolved")
+endif()
+get_filename_component(EXAM_SCANNER_QT_BIN_DIR "${EXAM_SCANNER_QT6_CORE_RUNTIME}" DIRECTORY)
+
 add_executable(test_capture_camera_source
     capture/test_camera_source.cpp
 )
@@ -379,7 +399,7 @@ target_include_directories(test_capture_camera_source
 add_test(NAME capture.camera_source COMMAND test_capture_camera_source)
 
 set_tests_properties(capture.camera_source PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:C:/Qt/6.8.3/mingw_64/bin"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${EXAM_SCANNER_QT_BIN_DIR}"
 )
 
 # ---------------------------------------------------------------------------
@@ -407,7 +427,7 @@ set(EXAM_SCANNER_CONFIGS_DIR "${CMAKE_SOURCE_DIR}/configs")
 add_test(NAME app.config COMMAND test_app_config "${EXAM_SCANNER_CONFIGS_DIR}/demo-12q-101.json")
 
 set_tests_properties(app.config PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:C:/Qt/6.8.3/mingw_64/bin"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${EXAM_SCANNER_QT_BIN_DIR}"
 )
 
 # ---------------------------------------------------------------------------
@@ -432,7 +452,7 @@ target_include_directories(test_app_settings
 add_test(NAME app.settings COMMAND test_app_settings)
 
 set_tests_properties(app.settings PROPERTIES
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:C:/Qt/6.8.3/mingw_64/bin"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${EXAM_SCANNER_QT_BIN_DIR}"
 )
 
 # ---------------------------------------------------------------------------

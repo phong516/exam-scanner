@@ -46,8 +46,8 @@
         },
         {
             "name": "windows-msvc",
-            "displayName": "Windows x64 (MSVC, Visual Studio 2022, vcpkg)",
-            "description": "Multi-config Visual Studio generator. Dependencies are provided by vcpkg via VCPKG_ROOT. The vcpkg toolchain is a no-op until the project actually consumes third-party libraries.",
+            "displayName": "Windows x64 (MSVC, Visual Studio 2022, vcpkg) - LEGACY/UNVERIFIED",
+            "description": "Multi-config Visual Studio generator. LEGACY: no vcpkg.json exists and Qt/OpenCV/ONNX Runtime are consumed as prebuilt pinned dependencies this preset cannot resolve; the verified build path is the windows-mingw presets (see README.md).",
             "generator": "Visual Studio 17 2022",
             "architecture": { "value": "x64", "strategy": "set" },
             "binaryDir": "${sourceDir}/out/build/windows-msvc",

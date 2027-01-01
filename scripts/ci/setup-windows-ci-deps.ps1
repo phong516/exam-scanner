@@ -14,7 +14,9 @@
 # the four model files by SHA-256, the OpenCV source by tag + commit (the
 # mutable tag is checked out, then the resolved commit is verified against
 # $OpenCvCommit). Restored ONNX Runtime / model files are re-verified by
-# hash before use. Used by .github/workflows/ci.yml and runnable locally
+# hash before use and a restored OpenCV install is verified against the
+# .build-manifest written when it was built; a mismatch rebuilds/re-downloads.
+# Used by .github/workflows/ci.yml and runnable locally
 # for rehearsal. Must run with the MinGW toolchain (mingw32-make) and CMake
 # on PATH - the OpenCV build needs them.
 #
@@ -36,7 +38,7 @@ param(
 
     # Bump when the OpenCV build flags below change; the CI cache key in
     # .github/workflows/ci.yml (DEPS_REVISION) must be bumped with it.
-    [string]$Revision = 'r2',
+    [string]$Revision = 'r3',
 
     [string]$OpenCvTag = '4.14.0',
     [string]$OpenCvCommit = '0654a42e19215ef25b1d367d822f3c630447e7c7',
@@ -120,6 +122,33 @@ function Save-VerifiedFile([string]$Url, [string]$Target, [string]$Sha256, [stri
     Move-Item -Force -LiteralPath $temp -Destination $Target
 }
 
+# --- Helper: OpenCV build manifest -------------------------------------------
+# Returns the manifest text for the installed OpenCV tree, or $null when the
+# install is incomplete (a required file is missing). The manifest records the
+# pinned commit/tag plus the SHA-256 of OpenCVConfig.cmake and the three
+# static libraries the build links, so a restored cache that is incomplete or
+# corrupted is detected and rebuilt.
+
+function Get-OpenCvManifest([string]$InstallDir, [string]$Commit, [string]$Tag)
+{
+    if (-not (Test-Path $InstallDir)) { return $null }
+    $config = Get-ChildItem -Path $InstallDir -Recurse -Filter 'OpenCVConfig.cmake' `
+        -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $config) { return $null }
+    $staticLibDir = Join-Path $InstallDir 'x64\mingw\staticlib'
+    $lines = @(
+        "commit=$Commit"
+        "tag=$Tag"
+        "OpenCVConfig.cmake=$((Get-FileHash -Algorithm SHA256 -LiteralPath $config.FullName).Hash)"
+    )
+    foreach ($lib in @('libopencv_core.a', 'libopencv_imgproc.a', 'libopencv_imgcodecs.a')) {
+        $libPath = Join-Path $staticLibDir $lib
+        if (-not (Test-Path $libPath)) { return $null }
+        $lines += "$lib=$((Get-FileHash -Algorithm SHA256 -LiteralPath $libPath).Hash)"
+    }
+    return ($lines -join "`n")
+}
+
 # --- 1. ONNX Runtime ---------------------------------------------------------
 
 $ortDir = Join-Path $DepsRoot 'onnxruntime'
@@ -139,7 +168,25 @@ foreach ($entry in $OrtFileSha256.GetEnumerator()) {
     }
 }
 $ortDll = Join-Path $ortDir 'bin\onnxruntime.dll'
-if (-not (Test-Path $ortDll)) { $ortReady = $false }
+# bin\onnxruntime.dll is copied from lib\onnxruntime.dll, so the hash pinned
+# for the lib copy also covers it. Without a pinned hash, fall back to an
+# existence check.
+$ortDllSha = $null
+foreach ($entry in $OrtFileSha256.GetEnumerator()) {
+    if ((Split-Path -Leaf $entry.Key) -eq 'onnxruntime.dll') {
+        $ortDllSha = $entry.Value
+    }
+}
+if (-not (Test-Path $ortDll)) {
+    $ortReady = $false
+} elseif ($ortDllSha) {
+    try {
+        Assert-Sha256 $ortDll $ortDllSha 'onnxruntime bin\onnxruntime.dll'
+    } catch {
+        # A corrupted restore equals a missing install.
+        $ortReady = $false
+    }
+}
 
 if ($ortReady) {
     Write-Step "ONNX Runtime $OnnxRuntimeVersion present and hash-verified"
@@ -177,11 +224,21 @@ New-Item -ItemType Directory -Force -Path $modelsDir | Out-Null
 foreach ($name in $ModelSha256.Keys) {
     $target = Join-Path $modelsDir $name
     if (Test-Path $target) {
-        Assert-Sha256 $target $ModelSha256[$name] $name
-        continue
+        try {
+            Assert-Sha256 $target $ModelSha256[$name] $name
+            continue
+        } catch {
+            # A corrupted cache self-heals: drop the bad file and re-download.
+            Write-Step "Cached $name failed verification; re-downloading"
+            Remove-Item -Force -LiteralPath $target
+        }
     }
     Write-Step "Downloading $name"
     Save-VerifiedFile "$ModelsBaseUrl/$name" $target $ModelSha256[$name] $name
+}
+# Final check: every model file is present and matches its pinned hash.
+foreach ($name in $ModelSha256.Keys) {
+    Assert-Sha256 (Join-Path $modelsDir $name) $ModelSha256[$name] $name
 }
 
 # --- 3. OpenCV (static MinGW build of the pinned commit) --------------------
@@ -190,19 +247,18 @@ $opencvInstall = Join-Path $DepsRoot 'opencv'
 $opencvSrc = Join-Path $DepsRoot 'opencv-src'
 $opencvBuild = Join-Path $DepsRoot 'opencv-build'
 
-# A usable install needs the config file AND all three required components.
-$opencvComplete = $true
+# A usable install has the config file, all three required static libraries,
+# and a .build-manifest whose recorded hashes (and pinned commit/tag) still
+# match the installed files. Anything else counts as incomplete -> rebuild.
 $configPath = Get-ChildItem -Path $opencvInstall -Recurse -Filter 'OpenCVConfig.cmake' `
     -ErrorAction SilentlyContinue | Select-Object -First 1
-if (-not $configPath) {
-    $opencvComplete = $false
-} else {
-    $staticLibDir = Join-Path $opencvInstall 'x64\mingw\staticlib'
-    foreach ($lib in @('libopencv_core.a', 'libopencv_imgproc.a', 'libopencv_imgcodecs.a')) {
-        if (-not (Test-Path (Join-Path $staticLibDir $lib))) {
-            $opencvComplete = $false
-            break
-        }
+$opencvManifestPath = Join-Path $opencvInstall '.build-manifest'
+$opencvComplete = $false
+if ($configPath -and (Test-Path $opencvManifestPath)) {
+    $recorded = (Get-Content -LiteralPath $opencvManifestPath -Raw).Trim()
+    $actual = Get-OpenCvManifest $opencvInstall $OpenCvCommit $OpenCvTag
+    if ($actual -and ($actual.Trim() -eq $recorded)) {
+        $opencvComplete = $true
     }
 }
 
@@ -251,6 +307,8 @@ if ($opencvComplete -and -not $rebuildOpenCv) {
 
     Invoke-Checked { cmake --build $opencvBuild --parallel $Jobs } `
         "Building OpenCV $OpenCvTag (jobs: $Jobs)"
+    # Drop any previous manifest: it is only valid for a completed install.
+    if (Test-Path $opencvManifestPath) { Remove-Item -Force -LiteralPath $opencvManifestPath }
     Invoke-Checked { cmake --install $opencvBuild } "Installing OpenCV to $opencvInstall"
 
     $configPath = Get-ChildItem -Path $opencvInstall -Recurse -Filter 'OpenCVConfig.cmake' |
@@ -258,6 +316,14 @@ if ($opencvComplete -and -not $rebuildOpenCv) {
     if (-not $configPath) {
         throw "OpenCV install at $opencvInstall has no OpenCVConfig.cmake"
     }
+
+    # Record the pinned commit and the installed artifact hashes so a later
+    # restore can verify the tree without rebuilding it.
+    $manifestBody = Get-OpenCvManifest $opencvInstall $OpenCvCommit $OpenCvTag
+    if (-not $manifestBody) {
+        throw "OpenCV install at $opencvInstall is incomplete (missing static libraries)"
+    }
+    Set-Content -LiteralPath $opencvManifestPath -Value $manifestBody
 }
 
 # --- 4. Marker ----------------------------------------------------------------
