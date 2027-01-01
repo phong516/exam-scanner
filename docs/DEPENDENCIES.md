@@ -1,5 +1,23 @@
 # Dependency Report
 
+> **HISTORICAL (2026-12-27, foundation stage M1) — kept for the record.**
+> Everything below reflects the M1 plan and an early sandbox
+> evaluation; it does NOT describe the current project:
+> - **No SQLite / Qt SQL** — the requirements contract forbids
+>   databases; persistence is INI-backed `QSettings` preferences only.
+> - **No vcpkg / `vcpkg.json`** — the verified toolchain is MinGW +
+>   Qt 6.8.3 (`mingw_64`) + a pinned static OpenCV build + the official
+>   ONNX Runtime release, installed under `exam-scanner-deps` locally
+>   and assembled hash-verified by `scripts/ci/setup-windows-ci-deps.ps1`
+>   on CI (see README.md and docs/ARCHITECTURE.md §8).
+> - The Debian-13 sandbox notes in §4 are an early-environment record;
+>   Windows is the verified target.
+>
+> Current dependency documentation: README.md (runtime deps),
+> docs/OCR-EVALUATION.md (OCR models + ONNX Runtime decision),
+> docs/TESTING.md §5 (CI dependency assembly), and the About dialog
+> for third-party attribution (Qt, OpenCV, ONNX Runtime, VietOCR).
+
 Date: 2026-12-27 · Scope: foundation stage (M1).
 
 ## 1. Build tools

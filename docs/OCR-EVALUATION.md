@@ -43,6 +43,15 @@ All three are Apache-2.0 licensed, which is compatible with this project.
 
 ## Decision (proposed for milestone M6)
 
+> **Update 2026-12-28 (M8):** the decision below was implemented as
+> proposed, EXCEPT for the `det.onnx` assessment — the exam-paper
+> direction (M8 E1–E2) made the text-line detector a first-class
+> component: `det.onnx` is integrated as `TextLineDetector` and drives
+> the `PageTextReader` (suites `recognition.detector` /
+> `recognition.page_ocr`). Under the template-based pivot it is
+> repurposed for import-time OCR of image-only PDFs and alignment
+> verification (docs/TEMPLATE-ARCHITECTURE.md §3).
+
 Use **duchoa1297/vietocr-onnx models** with a **hand-written ONNX Runtime C++
 inference pipeline** in the `recognition`/`ocr` module, following the README's
 documented preprocessing/decoding exactly:

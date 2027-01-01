@@ -36,14 +36,17 @@ with that constraint in mind.
   grading → export) is replaceable and independently testable.
 - Windows-first UX (Qt Widgets) without leaking Qt types into domain
   logic.
-- Builds with one command from a clean checkout on Windows (vcpkg +
-  CMake presets).
+- Builds with one command from a clean checkout on Windows (CMake
+  presets; the verified path is MinGW + Qt + pinned prebuilt OpenCV /
+  ONNX Runtime — see README.md and docs/TESTING.md §5).
 
 **Non-goals (for now)**
 
 - Web/mobile companion apps.
 - Multi-user or networked operation.
-- Real-time video analysis (still-frame capture only).
+- Real-time video *analysis*: the camera shows a live preview, but
+  frames are processed one at a time (latest-frame-only buffer), not
+  tracked as a video stream.
 
 ## 3. High-level overview
 
@@ -57,20 +60,23 @@ with that constraint in mind.
         v                v        v              v  v                 v
    +---------+      +--------+ +----------+ +--------+ +---------+ +--------+
    | capture | ---> | imaging| |recogni-  | |grading | | storage | | export |
-   |         |      |        | |tion     | |        | |         | |        |
+   |         |      |        | |tion     | |        | |(prefs)  | |        |
    +---------+      +--------+ +----------+ +--------+ +---------+ +--------+
         |                 |          |                       |
         |                 v          |                       |
-        |            (OpenCV)   (OpenCV, ONNX Runtime)  (SQLite, Qt SQL)
-        |                                                    |
-        v                                                    v
-   (camera API, isolated)                              (Qt SQL drivers)
+        |            (OpenCV)   (OpenCV, ONNX Runtime)  (Qt Core QSettings,
+        |                                              INI file; NO database)
+        v
+   (camera API, isolated)
 ```
 
 - `ui` (Qt Widgets) sits *above* the service modules and talks to them
   through interfaces; it is drawn as part of `app` for simplicity.
 - Domain logic (`core`, `grading`) has **no Qt, no OpenCV, no ONNX**
   dependency — it compiles and tests with only a C++17 compiler.
+- `storage` is application preferences only (INI-backed `QSettings`,
+  `app/app_settings.cpp`); the requirements contract forbids databases
+  (see §4.7 below).
 
 ## 4. Module map
 
@@ -110,27 +116,23 @@ Design rules:
 - No I/O. Types are inert data plus pure functions.
 - Public headers live under `src/core/include/exam_scanner/core/`.
 
-Planned public surface (sketch, milestone M3):
+Actual public surface (as implemented — earlier drafts proposed a
+`Numeric` question type and per-question `points`; neither exists, the
+grading contract is per-question full credit per spec §6.1):
 
 ```cpp
-enum class QuestionType { SingleChoice, MultiChoice, Numeric };
+enum class QuestionType { SingleChoice, MultipleChoice };
 
-struct QuestionDef {
-    int id;
-    QuestionType type;
-    int optionCount;   // for choice questions
-    double points;     // credit for a correct answer
-};
+struct AnswerKeyEntry { int number; std::vector<std::string> correctAnswers; };
+struct AnswerKey      { std::string examCode; int optionCount;
+                        std::vector<AnswerKeyEntry> entries; };
+// validateAnswerKey() / buildQuestionKeys() normalize letters (trim,
+// upper-case, sort, de-duplicate) and derive SingleChoice vs
+// MultipleChoice from the number of correct answers.
 
-class AnswerKey {
-public:
-    void addQuestion(const QuestionDef& question);
-    void setCorrect(int questionId, std::vector<int> options);
-    // ...
-};
-
-struct RecognizedAnswer { /* questionId, selected options, confidence */ };
-struct StudentResult   { /* student, per-question outcomes, score, grade */ };
+struct RecognizedAnswer { /* per-option MarkState evidence (recognition) */ };
+struct StudentResult   { /* name/class/examCode + per-question outcomes,
+                            correct/uncertain/unanswered/invalid counts */ };
 ```
 
 ### 4.2 `app` / `ui` *(partially implemented)*
@@ -144,10 +146,15 @@ directly.
 
 ### 4.3 `grading` *(implemented, M3)*
 
-Compares recognized answers against an `AnswerKey`, applies scoring rules
-(partial credit for multi-choice, per-question points), and produces
-`StudentResult` objects plus a class-level `GradeSummary`. Pure logic, no
-images, no Qt. This is the most unit-test-heavy module.
+Compares recognized per-option marks against a `core::AnswerKey`:
+selection/classification rules (single- vs multiple-choice, crossed-out
+handling) and per-question full-credit scoring per spec §6.1, producing
+`StudentResult` values with correct/uncertain/unanswered/invalid counts.
+(An earlier draft of this section described partial credit,
+per-question points and a class-level `GradeSummary`; none of that is
+implemented — spec §6 deliberately keeps the score as
+correct-count/total.) Pure logic, no images, no Qt. This is the most
+unit-test-heavy module.
 
 ### 4.4 `imaging` *(implemented, M4)*
 
@@ -160,13 +167,22 @@ public:
     Result process(const cv::Mat& raw) const;  // detect corners, warp, denoise
 };
 
-struct SheetLayout { /* regions: answer grid, student-id boxes, calibration marks */ };
-
-class LayoutDetector {
-public:
-    std::optional<SheetLayout> detect(const cv::Mat& deskewed) const;
-};
+struct SheetLayout { /* validated description of one exam code's sheet:
+                        normalized bubble regions per question,
+                        student-info boxes, four calibration marks */ };
 ```
+
+The actual preprocessor/type surface lives in
+`src/imaging/include/exam_scanner/imaging/` — there is no
+`LayoutDetector` class: bubble layouts are declared per exam code
+(interim JSON configs, `app/exam_config.cpp`) and validated by
+`validateSheetLayout()`, not detected at run time. An earlier draft of
+this section sketched a `LayoutDetector`; that design was not built.
+
+Note: the four `calibrationMarks` are currently validation-only —
+alignment warps from the detected paper quad; mark-based or
+content-based refinement is T5 scope
+([TEMPLATE-ARCHITECTURE.md](TEMPLATE-ARCHITECTURE.md) §6).
 
 Also owns the fixture-based integration tests for sheet geometry.
 
@@ -183,9 +199,8 @@ public:
 };
 ```
 
-Two implementations planned: `FileImportSource` (batch import of images,
-implemented, M5a) and `CameraSource` (M5c). The UI never knows which is
-active.
+Two implementations exist: `FileImportSource` (batch import of images,
+M5a) and `CameraSource` (M5c). The UI never knows which is active.
 
 Backend decision for `CameraSource` (settled 2026-12): the static
 OpenCV build in `exam-scanner-deps` has no `videoio` module and
@@ -209,13 +224,17 @@ Turns a preprocessed sheet + layout into `RecognizedAnswer`s.
   `detectCircledAnswers` + `buildStudentInkMask`.
 
 ```cpp
-class IAnswerRecognizer {
+class GeometryBubbleRecognizer {  // the concrete recognizer (M4)
 public:
-    virtual ~IAnswerRecognizer() = default;
-    virtual std::vector<core::RecognizedAnswer>
-        recognize(const cv::Mat& deskewed, const SheetLayout& layout) = 0;
+    recognition::RecognizeResult recognize(const cv::Mat& deskewed,
+                                            const imaging::SheetLayout& layout) const;
 };
 ```
+
+(The concrete class replaced an earlier-sketched `IAnswerRecognizer`
+interface; a single deterministic implementation made the interface
+speculative. The M8 exam-paper detectors — `detectCircledAnswers`
+etc. — are free functions with value error-structs instead.)
 
 ### 4.7 `storage` *(implemented, M7)*
 
@@ -252,34 +271,54 @@ public:
     ScanOutcome processFrame(const cv::Mat& rawFrame,
                              const std::string& studentName,
                              const std::string& className);
+    // OCR identity mode (requires setIdentityRecognizer()):
+    ScanOutcome processFrame(const cv::Mat& rawFrame);
+    void setIdentityRecognizer(
+        std::shared_ptr<const recognition::VietOcrTextRecognizer> recognizer,
+        double identityMinConfidence = 0.75);
+    ScanOutcome confirmIdentity(const StudentIdentity& identity, int expectedPageId);
+    ScanOutcome dropPendingPage(int expectedPageId);
     int completedCount() const noexcept;
+    bool hasPendingPage() const noexcept;
 };
 ```
 
 `ScanOutcome` kinds: `StudentCompleted` (a `core::StudentResult` is
 attached and the page is archived in the tracker), `DuplicatePage`,
 `PageInProgress`, `PageUncertain`, `PreprocessFailed`,
-`RecognitionFailed`. The constructor rejects an answer key that cannot
-grade the layout's sheet (setup error); per-frame problems are values
-with English diagnostics. Student identity is caller-supplied until the
-OCR milestone (M6) replaces it.
+`RecognitionFailed`, `IdentityNeeded` (an uncertain OCR read — or a
+blank/whitespace manual identity — waits for the operator's
+confirmation dialog; the page stays pending), `NoPendingPage` (a stale
+confirmation/cancellation). The constructor rejects an answer key that
+cannot grade the layout's sheet (setup error); per-frame problems are
+values with English diagnostics. `expectedPageId` guards every
+pending-page operation against stale requests — a sheet swapped behind
+the dialog is never graded under the old identity.
+
+Scope: single-page sheets — every new page completes one student.
+Multi-page accumulation is T8 scope
+([TEMPLATE-ARCHITECTURE.md](TEMPLATE-ARCHITECTURE.md) §7).
 
 ## 5. Data flow (one sheet)
 
 ```
-raw image ─▶ imaging.process ─▶ deskewed sheet
-          ─▶ imaging.detectLayout ─▶ SheetLayout
-          ─▶ recognition.recognize(deskewed, layout) ─▶ [RecognizedAnswer]
-          ─▶ grading.grade(answers, answerKey) ─▶ StudentResult
-          ─▶ storage.save(result)  +  export.toCsv(results)
+exam config (interim JSON per exam code)
+                      ─▶ validateAnswerKey + validateSheetLayout
+raw frame ─▶ imaging.process (paper quad + warp) ─▶ deskewed sheet
+           ─▶ imaging tracker (duplicate prevention)
+           ─▶ recognition.recognize(deskewed, layout) ─▶ per-question marks
+           ─▶ grading.gradeStudent(marks, answerKey) ─▶ StudentResult
+           ─▶ ui results table  +  export.writeStudentsCsv(results)
 ```
 
-Every stage produces either a value or an explicit error struct — the
-pipeline never throws across module boundaries for expected failures
-(unreadable image, layout not found, ambiguous mark). Exceptions are
-reserved for programming errors (broken invariants).
+There is no result-persistence stage: results live in the UI's session
+model and leave through CSV export (the requirements contract forbids
+databases — see §4.7). Every stage produces either a value or an explicit
+error struct - the pipeline never throws across module boundaries for
+expected failures (unreadable image, layout not found, ambiguous mark).
+Exceptions are reserved for programming errors (broken invariants).
 
-## 6. Threading model (planned)
+## 6. Threading model (implemented, M5-M6)
 
 - UI thread: Qt event loop only; no blocking work.
 - A single pipeline worker thread consumes images from `capture` and
@@ -313,12 +352,21 @@ reserved for programming errors (broken invariants).
 - Public headers of a module live in
   `src/<module>/include/exam_scanner/<module>/` and are included as
   `<exam_scanner/<module>/header.hpp>`.
-- Third-party dependencies come from vcpkg on Windows
-  (`CMAKE_TOOLCHAIN_FILE` in the `windows-msvc` preset). The vcpkg
-  manifest (`vcpkg.json`) is added when the first dependency is actually
-  consumed — until then the foundation builds with just MSVC + CMake.
-- Presets: `windows-msvc` (VS 2022 generator, x64), `linux-debug`,
-  `linux-release` (Ninja). Build/test presets mirror them.
+- Third-party dependencies on Windows are prebuilt and pinned, NOT
+  resolved by a package manager: Qt 6.8.3 (`mingw_64`) from the Qt
+  online installer; a static OpenCV MinGW build and the official ONNX
+  Runtime release installed under `exam-scanner-deps` locally
+  (see README.md), assembled and hash-verified by
+  `scripts/ci/setup-windows-ci-deps.ps1` on CI. The `windows-msvc`
+  preset's vcpkg toolchain is a legacy stub: no `vcpkg.json` exists
+  and the preset cannot currently resolve Qt/OpenCV/ONNX Runtime
+  (treat it as unverified; the MSVC helper script carries the same
+  warning).
+- Presets: `windows-mingw` (verified local toolchain),
+  `windows-mingw-ci` (same toolchain, dependency locations via
+  `CI_*` env vars, warnings-as-errors), `windows-msvc` (legacy,
+  unverified), `linux-debug`, `linux-release` (Ninja; never verified).
+  Build/test presets mirror them.
 
 ## 9. Milestones
 

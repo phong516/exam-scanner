@@ -65,17 +65,31 @@ ctest --preset linux-debug
 
 ```
 exam-scanner/
-├── app/                 # Application entry point (composition root)
+├── app/                 # Composition root: main window wiring, scan controller,
+│                        #   pipeline worker, exam-config loader, INI preferences
+├── .github/, scripts/   # CI workflow; build/deploy/CI-dependency PowerShell scripts
 ├── cmake/               # CMake helper modules (warnings, FindONNXRuntime)
-├── docs/                # ARCHITECTURE.md, DEPENDENCIES.md, TESTING.md, OCR-EVALUATION.md
-├── scripts/             # build-windows.ps1
+├── configs/             # Demo exam configs + printable answer sheets
+├── docs/                # ARCHITECTURE, TEMPLATE-ARCHITECTURE, EXAM-PAPER-SCANNING,
+│                        #   TESTING, OCR-EVALUATION, DEPENDENCIES, AUDIT
+├── samples/             # Real sample exam (markdown transcription)
 ├── src/
 │   ├── core/            # Domain library (pure C++17, no dependencies)
+│   ├── grading/         # Answer classification + scoring (pure C++17)
+│   ├── imaging/         # OpenCV: paper detection/warp, quality, page tracking, layouts
+│   ├── recognition/     # Bubble geometry, VietOCR OCR, M8 exam-paper assets
+│   ├── capture/         # Camera + file-import image sources
+│   ├── session/         # Headless scan workflow (ScanSession)
+│   ├── export/          # CSV export
 │   └── ui/              # Qt Widgets presentation (main window)
-├── tests/               # Test executables + minimal harness (CTest)
+├── tests/               # 24 CTest suites + fixtures (plain-C++ harness)
 ├── CMakeLists.txt       # Root build script
-└── CMakePresets.json    # windows-mingw / windows-msvc / linux-*
+└── CMakePresets.json    # windows-mingw / windows-mingw-ci / windows-msvc / linux-*
 ```
+
+> The `windows-msvc` preset and `scripts/build-windows.ps1` are
+> **legacy/unverified**: they cannot currently resolve Qt/OpenCV/ONNX
+> Runtime (no `vcpkg.json` exists). Use the MinGW presets above.
 
 ## Documentation
 
