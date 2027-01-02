@@ -5,19 +5,27 @@ HEAD `40aedf3` plus the agreed M8 direction. Persistent project rules
 live in `AGENTS.md` (delegation policy); the requirements contract is
 `PROJECT_SPEC.md`.
 
-> **Superseded in two steps — read before relying on anything below.**
+> **Superseded in three steps — read before relying on anything below.**
 > 1. **2026-12-29 product pivot:** full-page-OCR-per-scan is no longer
 >    the primary direction; the controlling design and roadmap are
 >    `docs/TEMPLATE-ARCHITECTURE.md` (template-based scanning, T1–T9),
 >    and `PROJECT_SPEC.md` §3 was revised accordingly (PDF-first exam
->    import, CSV-first answer key). The facts in §3 below remain the
->    user-confirmed workflow ground truth.
+>    import, CSV-first answer key). The facts in §3 below were the
+>    user-confirmed workflow ground truth at that time.
 > 2. **2027-01-01 audit remediation:** the QThread-shutdown abort,
 >    blank-identity archiving, camera-dialog cancel, CSV formula
 >    injection, lowercase answer keys, dialog localization and several
 >    CI/script hardening gaps were fixed on `fix/ci-qt-multimedia`
 >    (see `docs/AUDIT.md` and the branch history). Snapshot details
 >    below (hashes, suite counts) refer to `40aedf3` unless annotated.
+> 3. **2027-01-02 marking-format change (supersedes §3 items 1–2):**
+>    students now mark answers **THPT-national-exam style — filled
+>    printed circles on a separate answer sheet**, with blue/purple/
+>    **pencil** pens; sheets vary per exam; name/class stay
+>    handwritten. The M4 bubble classifier is the primary recognition
+>    engine again; the circled-letter assets (E4) are demoted to an
+>    optional legacy mode. Controlling design: TEMPLATE-ARCHITECTURE.md
+>    §0/§3/§7.
 
 ## 1. Project overview
 

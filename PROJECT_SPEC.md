@@ -10,6 +10,17 @@
 > `docs/TEMPLATE-ARCHITECTURE.md` (phases A–F, roadmap T1–T9); where
 > older text below still describes the previous DOCX/bubble-sheet
 > assumptions, the template architecture document prevails.
+>
+> **Revision 2027-01-02 — marking-format update.** Students mark
+> answers **THPT-national-exam style: filled printed circles on a
+> separate answer sheet** (phiếu trả lời; the questions stay on the
+> exam paper), using **blue, purple, or pencil** pens. The scanned
+> and graded artifact is the **answer sheet**, and the imported
+> template-source document is the **answer-sheet form**, not the
+> question paper (the question paper is not needed for grading).
+> Sheets vary per exam; student name/class stay handwritten (OCR).
+> See `docs/TEMPLATE-ARCHITECTURE.md` §0 for the controlling design
+> consequences.
 
 You are the primary software engineer responsible for designing, implementing, testing, debugging, and maintaining an offline exam-scanning application.
 
@@ -125,30 +136,35 @@ Do not assume every question has exactly four options unless confirmed by the ac
 The teacher-provided answer key is the **source of truth**. The
 application never derives correct answers by solving questions.
 
-## 3.2 Exam Document (PDF first)
+## 3.2 Answer-Sheet Document (PDF first)
 
-The corresponding exam paper is provided as an existing **PDF** document
-(v1). DOCX support is deferred until the PDF pipeline is stable; until
-then users convert DOCX to PDF externally.
+**Revised 2027-01-02:** the template-source document is the **answer
+sheet** (phiếu trả lời — the national-exam-style form with printed
+fill-circles that students mark), provided as an existing **PDF** (v1);
+the question paper itself is **not needed for grading**. DOCX support
+is deferred until the PDF pipeline is stable; until then users convert
+DOCX to PDF externally. Answer sheets vary per exam.
 
-The exam document is parsed **once at import** (Phase A/B of
+The answer-sheet document is parsed **once at import** (Phase A/B of
 docs/TEMPLATE-ARCHITECTURE.md) to produce scanning templates:
 
-- Per exam variant/code: bounding boxes for each question and its
-  A/B/C/D answer-option regions, the question-to-option mapping, and the
-  answer key association.
-- Common regions shared across variants (student name, class, exam
-  code), reused only after their positions are verified consistent
-  across the imported variants.
+- Per exam variant/code: bounding boxes for each question number and
+  its A/B/C/D printed **bubble** regions, the question-to-bubble
+  mapping, and the answer key association. Bubbles are usually vector
+  graphics or images rather than text, so their positions come from a
+  geometric circle-detection pass on the rendered page, anchored to
+  the question/letter text.
+- Common regions shared across the exam's answer-sheet family (student
+  name, class, exam code), reused only after their positions are
+  verified consistent across the imported variants.
 
 **PDF limitations must be explicit, not assumed.** V1 supports PDFs with
-a text layer (e.g., exported from Word), A4 portrait, and the
-question/option formatting of the sample exam family. Image-only
-(scanned) PDFs, encrypted PDFs, and non-conforming layouts are
-**rejected with explicit errors** for operator review — the never-guess
-rule applies at import exactly as at scan time. Investigate supported
-PDF structures and record the limitations before building on them
-(roadmap step T1).
+a text layer (e.g., exported from Word), A4 portrait, and printed
+fill-circles per question. Image-only (scanned) PDFs, encrypted PDFs,
+and non-conforming layouts are **rejected with explicit errors** for
+operator review — the never-guess rule applies at import exactly as at
+scan time. Investigate supported PDF structures and record the
+limitations before building on them (roadmap step T1).
 
 Different exam codes may have different question content, ordering,
 positions, and page counts. Scanning templates are associated with
@@ -291,6 +307,14 @@ Do not wait for uncertain answers to be resolved before finalizing a student.
 Use OpenCV-based image processing for answer recognition.
 
 Do not use AI, machine learning, or generative AI to recognize answer marks.
+
+**Target marking format (2027-01-02):** students fill **printed circles**
+on a national-exam-style answer sheet, using blue, purple, or pencil
+pens; `Filled` is the expected selected state, with `Crossed` overriding
+a previous fill. (`Circled` remains in the model for the legacy
+"circle the letter" exam-paper mode and future sheet variants.) The
+detection is color-agnostic geometry inside known template bubble
+regions — pencil included.
 
 Each answer option must be classified into one of these states:
 

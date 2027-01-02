@@ -8,6 +8,16 @@
 > roadmap live in
 > [TEMPLATE-ARCHITECTURE.md](TEMPLATE-ARCHITECTURE.md).
 >
+> **Second update (2027-01-02): the marking style changed** — students
+> now mark answers THPT-national-exam style: **filled printed circles
+> on a separate answer sheet**, with blue/purple/pencil pens. §1 items
+> 1–2 below (circling the option letter; blue/purple pens as the
+> detection lever) are **superseded** by that change; the colored-ink
+> machinery is demoted to an optional legacy mode. See
+> TEMPLATE-ARCHITECTURE.md §0 for the full consequences. §1 items 3–5
+> (handwritten name/class, CSV answer key, normally-printed papers)
+> remain ground truth.
+>
 > What survives from this document:
 >
 > - The **user-confirmed workflow facts** (§1 items 1–5) remain the

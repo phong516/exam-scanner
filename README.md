@@ -5,14 +5,18 @@ recognizes marked answers, grades them against an answer key, and
 exports the results. Built with C++17, Qt 6 Widgets, OpenCV, and ONNX
 Runtime; Linux portability is preserved throughout.
 
-> **Status: product pivot agreed 2026-12-29 — template-based exam
-> scanning.** The foundation (M1–M7: domain/grading, imaging, capture,
-> VietOCR identity, export, preferences — all built, tested, reviewed)
-> and the M8 exam-paper assets (text-line detection, page OCR, layout
-> parsing, circled-answer detection) are retained. The active direction:
-> import the teacher's exam PDF once, parse it into common + per-code
-> templates, then align scans to templates and grade against the
-> teacher's answer key. Design and roadmap:
+> **Status: product pivot agreed 2026-12-29, marking format updated
+> 2027-01-02 — template-based answer-sheet scanning.** The foundation
+> (M1–M7: domain/grading, imaging, capture, VietOCR identity, export,
+> preferences — all built, tested, reviewed) is retained; the M8
+> exam-paper assets (text-line detection, page OCR, layout parsing,
+> circled-answer detection) are kept as optional-legacy tooling.
+> Students mark answers **THPT-national-exam style: filled printed
+> circles on a separate answer sheet**, in blue/purple/pencil; the
+> active direction: import the school's **answer-sheet PDF** once,
+> parse it into common + per-code templates, then align scanned sheets
+> to templates and grade against the teacher's answer key with the
+> existing bubble classifier. Design and roadmap:
 > [docs/TEMPLATE-ARCHITECTURE.md](docs/TEMPLATE-ARCHITECTURE.md).
 
 ## Requirements
