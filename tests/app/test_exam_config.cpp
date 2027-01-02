@@ -89,19 +89,58 @@ const char* const kTinyConfigJson = R"json({
   }
 })json";
 
+// A valid two-question config: the lowercase-answer cases below need two
+// questions because the tiny config only carries one.
+const char* const kTwoQuestionConfigJson = R"json({
+  "examCode": "X",
+  "optionCount": 4,
+  "pageAspectRatio": 0.7069,
+  "answers": { "1": "A" },
+  "layout": {
+    "studentInfoBoxes": [],
+    "calibrationMarks": [
+      { "center": [0.05, 0.05], "radius": 0.008 },
+      { "center": [0.95, 0.05], "radius": 0.008 },
+      { "center": [0.95, 0.95], "radius": 0.008 },
+      { "center": [0.05, 0.95], "radius": 0.008 }
+    ],
+    "questions": [
+      { "number": 1, "options": [
+        { "center": [0.20, 0.4], "radius": 0.012 },
+        { "center": [0.27, 0.4], "radius": 0.012 },
+        { "center": [0.34, 0.4], "radius": 0.012 },
+        { "center": [0.41, 0.4], "radius": 0.012 }
+      ] },
+      { "number": 2, "options": [
+        { "center": [0.20, 0.6], "radius": 0.012 },
+        { "center": [0.27, 0.6], "radius": 0.012 },
+        { "center": [0.34, 0.6], "radius": 0.012 },
+        { "center": [0.41, 0.6], "radius": 0.012 }
+      ] }
+    ]
+  }
+})json";
+
+/// `json` with the contents of its "answers" object replaced by `inner`
+/// (e.g. `\"1\": \"A\", \"2\": \"B\"`).
+std::string configWithAnswers(const char* json, const char* inner)
+{
+    std::string replaced(json);
+    const std::string marker = "\"answers\": { \"1\": \"A\" }";
+    const auto position = replaced.find(marker);
+    if (position == std::string::npos) {
+        return std::string();
+    }
+    replaced.replace(position, marker.size(),
+                     std::string("\"answers\": { ") + inner + " }");
+    return replaced;
+}
+
 /// The tiny config with the contents of the "answers" object replaced by
 /// `inner` (e.g. `\"1\": \"A\", \"2\": \"B\"`).
 std::string tinyConfigWithAnswers(const char* inner)
 {
-    std::string json(kTinyConfigJson);
-    const std::string marker = "\"answers\": { \"1\": \"A\" }";
-    const auto position = json.find(marker);
-    if (position == std::string::npos) {
-        return std::string();
-    }
-    json.replace(position, marker.size(),
-                 std::string("\"answers\": { ") + inner + " }");
-    return json;
+    return configWithAnswers(kTinyConfigJson, inner);
 }
 
 } // namespace
@@ -249,6 +288,55 @@ EXAM_TEST_CASE(answerOutsideLayoutOptionsIsRejected)
     EXPECT_TRUE(!json.empty());
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("out_of_range.json"));
+    EXPECT_TRUE(writeTextFile(path, QByteArray(json.c_str())));
+
+    ExamConfigError error;
+    const std::optional<ExamConfig> loaded = loadExamConfig(path, error);
+
+    EXPECT_TRUE(!loaded.has_value());
+    EXPECT_TRUE(!error.ok());
+    EXPECT_TRUE(!error.message.empty());
+}
+
+/// Regression: core::validateAnswerKey accepts lowercase answer letters
+/// and normalizes them, so the loader must accept them too. It used to
+/// keep the raw characters and then reject 'a' as outside the options.
+/// The loaded key is stored normalized to uppercase.
+EXAM_TEST_CASE(lowercaseAnswerLettersLoadNormalized)
+{
+    const std::string json =
+        configWithAnswers(kTwoQuestionConfigJson, "\"1\": \"a\", \"2\": \"b, d\"");
+    EXPECT_TRUE(!json.empty());
+    QTemporaryDir dir;
+    EXPECT_TRUE(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("lowercase_answers.json"));
+    EXPECT_TRUE(writeTextFile(path, QByteArray(json.c_str())));
+
+    ExamConfigError error;
+    const std::optional<ExamConfig> loaded = loadExamConfig(path, error);
+    EXPECT_TRUE(loaded.has_value());
+    EXPECT_TRUE(error.ok());
+    if (!loaded) {
+        return;
+    }
+    EXPECT_EQ(static_cast<int>(loaded->key.entries.size()), 2);
+    EXPECT_EQ(static_cast<int>(loaded->key.entries[0].correctAnswers.size()), 1);
+    EXPECT_EQ(loaded->key.entries[0].correctAnswers[0], std::string("A"));
+    EXPECT_EQ(static_cast<int>(loaded->key.entries[1].correctAnswers.size()), 2);
+    EXPECT_EQ(loaded->key.entries[1].correctAnswers[0], std::string("B"));
+    EXPECT_EQ(loaded->key.entries[1].correctAnswers[1], std::string("D"));
+}
+
+/// The case-insensitive compatibility check must still reject a letter
+/// for which the layout has no option.
+EXAM_TEST_CASE(lowercaseAnswerOutsideLayoutOptionsIsRejected)
+{
+    const std::string json =
+        configWithAnswers(kTwoQuestionConfigJson, "\"1\": \"A\", \"2\": \"z\"");
+    EXPECT_TRUE(!json.empty());
+    QTemporaryDir dir;
+    EXPECT_TRUE(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("lowercase_out_of_range.json"));
     EXPECT_TRUE(writeTextFile(path, QByteArray(json.c_str())));
 
     ExamConfigError error;

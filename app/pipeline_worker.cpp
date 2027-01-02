@@ -133,6 +133,15 @@ void PipelineWorker::confirmIdentity(int expectedPageId, const QString& name,
         return;
     }
     emit statusReady(statusFor(outcome.kind));
+    if (outcome.kind == session::ScanOutcome::Kind::IdentityNeeded) {
+        // The confirmation was rejected (blank identity): the page is
+        // still pending, so re-open the dialog prefilled instead of
+        // stranding the operator with a closed dialog.
+        emit identityNeeded(outcome.pageId,
+                            QString::fromStdString(outcome.identityGuess.name),
+                            QString::fromStdString(outcome.identityGuess.className),
+                            outcome.identityConfidence);
+    }
     if (outcome.kind == session::ScanOutcome::Kind::StudentCompleted) {
         emit studentReady(outcome.student);
     }
@@ -297,7 +306,10 @@ void PipelineWorker::reopenCamera()
     if (stopping_.load()) {
         return;
     }
-    emit statusReady(static_cast<int>(ui::ScanStatus::OpeningCamera));
+    // Reconnect is announced as Reconnecting (the UI has a dedicated
+    // "Đang kết nối lại camera…" state); the device open itself reports
+    // Running or CameraError when it finishes.
+    emit statusReady(static_cast<int>(ui::ScanStatus::Reconnecting));
     closeSource();
     openDevice(requestedDeviceId_);
 }

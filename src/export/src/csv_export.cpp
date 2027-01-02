@@ -27,8 +27,24 @@ std::string joinLetters(const std::vector<std::string>& letters)
 
 /// One CSV cell, quoted when it contains a separator, a quote or a
 /// line break; embedded quotes are doubled (RFC 4180).
-std::string csvCell(const std::string& value)
+///
+/// Formula neutralization: a cell whose first character is one of '=',
+/// '+', '-', '@', tab or CR is evaluated as a formula by spreadsheet
+/// applications opening the file (CSV injection). Such a cell is
+/// prefixed with a single quote, the documented convention that makes
+/// Excel/LibreOffice show the value as literal text; headers and numeric
+/// cells never start with those characters and are unaffected. The
+/// prefixing is independent of the RFC 4180 quoting below, which stays
+/// unchanged: a tab does not require quoting, so a tab-leading cell is
+/// prefixed but not quoted.
+std::string csvCell(const std::string& rawValue)
 {
+    std::string value = rawValue;
+    if (!value.empty()
+        && std::string("=+-@\t\r").find(value[0]) != std::string::npos) {
+        value.insert(value.begin(), '\'');
+    }
+
     const bool needsQuoting = value.find_first_of(",\"\r\n") != std::string::npos;
     if (!needsQuoting) {
         return value;

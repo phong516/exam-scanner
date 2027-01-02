@@ -20,6 +20,7 @@ using exam_scanner::core::AnswerKeyEntry;
 using exam_scanner::session::PaperCorner;
 using exam_scanner::session::ScanOutcome;
 using exam_scanner::session::ScanSession;
+using exam_scanner::session::StudentIdentity;
 using exam_scanner::test::MarkGrid;
 using exam_scanner::test::MarkStyle;
 using exam_scanner::test::SyntheticSheetGeometry;
@@ -120,6 +121,28 @@ EXAM_TEST_CASE(incompatibleAnswerKeyIsRejectedAtConstruction)
     EXPECT_TRUE(!rejects(makeKey())); // the matching key is accepted
 }
 
+/// Regression: core::validateAnswerKey normalizes lowercase answer
+/// letters, so the session's compatibility check must accept them too
+/// (it used to subtract 'A' from the raw character and reject 'a').
+EXAM_TEST_CASE(lowercaseCorrectAnswersAreAcceptedAtConstruction)
+{
+    const auto layout = makeSyntheticLayout(SyntheticSheetGeometry{}, kQuestions, kOptions);
+
+    exam_scanner::core::AnswerKey lowercaseKey = makeKey();
+    for (AnswerKeyEntry& entry : lowercaseKey.entries) {
+        entry.correctAnswers = {"a"}; // only options A-D exist
+    }
+
+    bool threw = false;
+    try {
+        const ScanSession session(lowercaseKey, layout);
+        (void)session;
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    EXPECT_TRUE(!threw);
+}
+
 EXAM_TEST_CASE(fullWorkflowCompletesStudentsAndSkipsDuplicates)
 {
     const auto layout = makeSyntheticLayout(SyntheticSheetGeometry{}, kQuestions, kOptions);
@@ -160,6 +183,82 @@ EXAM_TEST_CASE(fullWorkflowCompletesStudentsAndSkipsDuplicates)
     if (outcome.kind == ScanOutcome::Kind::StudentCompleted) {
         EXPECT_EQ(outcome.student.name, std::string("Tran Thi B"));
         EXPECT_EQ(outcome.student.examCode, std::string("101"));
+    }
+}
+
+/// Regression: a blank manual identity must never archive an
+/// unidentified student. The page waits for the operator exactly like an
+/// uncertain OCR read, and the confirmation flow is the same.
+EXAM_TEST_CASE(blankManualIdentityIsParkedForConfirmation)
+{
+    const auto layout = makeSyntheticLayout(SyntheticSheetGeometry{}, kQuestions, kOptions);
+    ScanSession session(makeKey(), layout);
+
+    ScanOutcome outcome = session.processFrame(frameFor(marksFor(0), 31), "", "");
+    EXPECT_TRUE(outcome.kind == ScanOutcome::Kind::IdentityNeeded);
+    EXPECT_TRUE(!outcome.message.empty());
+    EXPECT_TRUE(outcome.identityGuess.name.empty());
+    EXPECT_TRUE(outcome.identityGuess.className.empty());
+    EXPECT_TRUE(outcome.identityConfidence == 0.0);
+    const int pageId = outcome.pageId;
+    EXPECT_TRUE(pageId != 0);
+    EXPECT_TRUE(session.hasPendingPage());
+    EXPECT_EQ(session.completedCount(), 0);
+
+    // A whitespace-only confirmation trims to nothing and is rejected;
+    // the page stays pending and correctable.
+    outcome = session.confirmIdentity(StudentIdentity{"   ", "   "}, pageId);
+    EXPECT_TRUE(outcome.kind == ScanOutcome::Kind::IdentityNeeded);
+    EXPECT_TRUE(!outcome.message.empty());
+    EXPECT_EQ(outcome.pageId, pageId);
+    EXPECT_TRUE(session.hasPendingPage());
+    EXPECT_EQ(session.completedCount(), 0);
+
+    // A valid confirmation still completes the same pending page.
+    outcome = session.confirmIdentity(StudentIdentity{"Nguyen Van A", "12A1"}, pageId);
+    EXPECT_TRUE(outcome.kind == ScanOutcome::Kind::StudentCompleted);
+    EXPECT_TRUE(!session.hasPendingPage());
+    EXPECT_EQ(session.completedCount(), 1);
+    if (outcome.kind == ScanOutcome::Kind::StudentCompleted) {
+        EXPECT_EQ(outcome.student.name, std::string("Nguyen Van A"));
+        EXPECT_EQ(outcome.student.className, std::string("12A1"));
+        EXPECT_EQ(outcome.student.correctCount(), kQuestions / 3);
+    }
+}
+
+/// Regression: a whitespace-only manual name is as blank as an empty one
+/// and must not complete the page either.
+EXAM_TEST_CASE(whitespaceManualNameIsNotArchived)
+{
+    const auto layout = makeSyntheticLayout(SyntheticSheetGeometry{}, kQuestions, kOptions);
+    ScanSession session(makeKey(), layout);
+
+    const ScanOutcome outcome = session.processFrame(frameFor(marksFor(1), 32), "   ", "12A1");
+    EXPECT_TRUE(outcome.kind == ScanOutcome::Kind::IdentityNeeded);
+    EXPECT_TRUE(!outcome.message.empty());
+    EXPECT_TRUE(outcome.identityGuess.name.empty());
+    EXPECT_EQ(outcome.identityGuess.className, std::string("12A1"));
+    EXPECT_TRUE(outcome.identityConfidence == 0.0);
+    EXPECT_TRUE(session.hasPendingPage());
+    EXPECT_EQ(session.completedCount(), 0);
+}
+
+/// The counterpart guard: the trimming fix must not disturb a valid
+/// manual identity — it still completes and archives the trimmed values.
+EXAM_TEST_CASE(manualIdentityIsTrimmedBeforeGrading)
+{
+    const auto layout = makeSyntheticLayout(SyntheticSheetGeometry{}, kQuestions, kOptions);
+    ScanSession session(makeKey(), layout);
+
+    const ScanOutcome outcome =
+        session.processFrame(frameFor(marksFor(0), 33), "  Nguyen Van A  ", " 12A1 ");
+    EXPECT_TRUE(outcome.kind == ScanOutcome::Kind::StudentCompleted);
+    EXPECT_TRUE(!session.hasPendingPage());
+    EXPECT_EQ(session.completedCount(), 1);
+    if (outcome.kind == ScanOutcome::Kind::StudentCompleted) {
+        EXPECT_EQ(outcome.student.name, std::string("Nguyen Van A"));
+        EXPECT_EQ(outcome.student.className, std::string("12A1"));
+        EXPECT_EQ(outcome.student.correctCount(), kQuestions / 3);
     }
 }
 

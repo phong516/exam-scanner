@@ -5,6 +5,20 @@ HEAD `40aedf3` plus the agreed M8 direction. Persistent project rules
 live in `AGENTS.md` (delegation policy); the requirements contract is
 `PROJECT_SPEC.md`.
 
+> **Superseded in two steps — read before relying on anything below.**
+> 1. **2026-12-29 product pivot:** full-page-OCR-per-scan is no longer
+>    the primary direction; the controlling design and roadmap are
+>    `docs/TEMPLATE-ARCHITECTURE.md` (template-based scanning, T1–T9),
+>    and `PROJECT_SPEC.md` §3 was revised accordingly (PDF-first exam
+>    import, CSV-first answer key). The facts in §3 below remain the
+>    user-confirmed workflow ground truth.
+> 2. **2027-01-01 audit remediation:** the QThread-shutdown abort,
+>    blank-identity archiving, camera-dialog cancel, CSV formula
+>    injection, lowercase answer keys, dialog localization and several
+>    CI/script hardening gaps were fixed on `fix/ci-qt-multimedia`
+>    (see `docs/AUDIT.md` and the branch history). Snapshot details
+>    below (hashes, suite counts) refer to `40aedf3` unless annotated.
+
 ## 1. Project overview
 
 Windows-first desktop app that scans multiple-choice answer sheets with
@@ -62,10 +76,14 @@ bubble mode stays as-is; exam-paper mode is added alongside it.
    camera.**
 
 The full design (architecture, build order E1–E8, risk ranking) is in
-`docs/EXAM-PAPER-SCANNING.md`. Key existing assets: `det.onnx` (text-line
-detection, downloaded + SHA-256-verified, currently unused), the proven
+`docs/EXAM-PAPER-SCANNING.md` (superseded as primary direction by
+`docs/TEMPLATE-ARCHITECTURE.md`). Key existing assets: `det.onnx`
+(text-line detection, downloaded + SHA-256-verified, **integrated since
+M8 E1 as `TextLineDetector` and exercised by the
+`recognition.detector` / `recognition.page_ocr` suites**), the proven
 `VietOcrTextRecognizer`, ring-detection geometry from the M4 classifier,
-and BGR color frames end to end.
+and BGR color frames end to end (note: the preprocessor's deskew output
+is grayscale today; the color-preserving warp is T5 work).
 
 ## 4. Facts the next agent must know
 
@@ -123,8 +141,16 @@ and BGR color frames end to end.
    DOCX answer-key parsing; template authoring UX (may be superseded by
    M8's layout reconstruction); rescan workflow (§8); calibration UI
    (§11); fake-source pipeline tests.
+5. **CI/CD (2026-12-28)**: `.github/workflows/ci.yml` mirrors the
+   verified MinGW toolchain on GitHub Actions — Qt 6.8.3 + Qt MinGW
+   13.1.0, SHA-pinned deps assembled by
+   `scripts/ci/setup-windows-ci-deps.ps1` (OpenCV 4.14.0 static build,
+   ONNX Runtime 1.32.0, VietOCR ocr-v1 models) into a cached
+   `out/ci-deps`, the `windows-mingw-ci` preset with
+   warnings-as-errors, all 24 suites; `v*` tags publish the portable
+   bundle as a GitHub release. See docs/TESTING.md §5.
 
-## 6. Build and test status (verified 2026-12-28, with M8 E1–E2)
+## 6. Build and test status (verified 2026-12-28, with M8 E1–E4-synthetic)
 
 ```powershell
 $env:Path = "C:\Qt\Tools\mingw1310_64\bin;C:\Qt\Tools\CMake_64\bin;$env:Path"
@@ -143,6 +169,10 @@ recognition.exam_layout (21, model-free, M8 E3), recognition.exam_circles
 app.config (7), app.settings (4), exporter.csv (8), recognition.ocr (10,
 model-backed), recognition.detector (7, model-backed, M8 E1),
 recognition.page_ocr (5, model-backed, M8 E2 + E3/E4 end-to-end).
+GitHub Actions runs the same command set with the `windows-mingw-ci`
+preset (env vars CI_QT_PREFIX / CI_OPENCV_DIR / CI_ONNXRUNTIME_ROOT /
+CI_MODELS_ROOT; warnings are errors there) — the workflow and its
+dependency bootstrap are described in docs/TESTING.md §5.
 
 Launch: `out\build\windows-mingw\app\ExamScanner.exe` (Qt bin on PATH) —
 remembers config/camera/models from `settings.ini`. Portable bundle:
@@ -172,17 +202,19 @@ scanned sheets, real handwriting.
 
 ## 8. Git state
 
-- Branch: `feature/project-foundation` (`main` at `d0d07ec`, never
-  merged). HEAD after M8 E1–E2 (text-line detector, page text reader,
-  exam fixture + render script, docs) —
-  see `git log` for the current chain; the user rewrote history once
-  (author identity), so hashes in old conversations are stale.
-- Working tree at handoff time: clean apart from
-  `.opencode/agents/*.md` + `AGENTS.md` (user-authored policy updates —
-  leave them unless the user says otherwise) and harness-injected
-  `.opencode/skills/`. No stashes.
-- **The branch lives only on this machine — push it somewhere before
-  doing anything else** (the user was advised; not yet done at handoff).
+- (Historical, at handoff time 2026-12-28.) Branch:
+  `feature/project-foundation`, HEAD after M8 E1–E2. The user rewrote
+  history once (author identity), so hashes in old conversations are
+  stale — always use `git log`.
+- **Update 2027-01-01:** the active branch is
+  `fix/ci-qt-multimedia` (CI/CD pipeline + Qt Multimedia/Qt Pdf addon
+  install + portable-bundle rebuild, pushed to `origin`), which now
+  also carries the 2026-12-29 template-pivot documentation
+  (cherry-picked from `feature/template-based-scanning`) and the
+  audit-remediation commits responding to `docs/AUDIT.md`.
+  `feature/template-based-scanning` (docs-only) still exists locally.
+  The old "push the branch" warning is resolved: `origin` mirrors the
+  branches.
 
 ## 9. Important files (inspect first)
 

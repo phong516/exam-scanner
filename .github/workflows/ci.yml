@@ -1,0 +1,150 @@
+# Continuous integration for exam-scanner (Windows-first project).
+#
+# One build/test job mirrors the verified local windows-mingw toolchain
+# exactly: Qt 6.8.3 (win64_mingw) + Qt's MinGW 13.1.0 toolchain, a static
+# OpenCV 4.14.0 MinGW build, the official ONNX Runtime 1.32.0 win-x64
+# release and the VietOCR OCR models - all downloaded, hash-verified and
+# cached by scripts/ci/setup-windows-ci-deps.ps1. The build runs with
+# warnings as errors (EXAM_SCANNER_WARNINGS_AS_ERRORS) and executes the
+# full CTest suite, including the model-backed OCR suites.
+#
+# On version tags (v*) and manual dispatch, the portable ExamScanner bundle
+# (scripts/deploy-portable.ps1) is built and uploaded as an artifact. Tags
+# additionally get a GitHub release with the zipped bundle, published by a
+# separate least-privilege job that only consumes the artifact.
+
+name: CI
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+# Superseded runs on the same branch are cancelled.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Least privilege by default; only the tag-release job escalates.
+permissions:
+  contents: read
+
+jobs:
+  windows-mingw:
+    name: Windows x64 (MinGW, Qt 6.8.3)
+    runs-on: windows-latest
+    timeout-minutes: 120
+
+    env:
+      # Must match $Revision in scripts/ci/setup-windows-ci-deps.ps1.
+      DEPS_REVISION: r3
+      CI_QT_PREFIX: C:/Qt/6.8.3/mingw_64
+      CI_ONNXRUNTIME_ROOT: ${{ github.workspace }}/out/ci-deps/onnxruntime
+      CI_MODELS_ROOT: ${{ github.workspace }}/out/ci-deps/vietocr-onnx
+      CI_OPENCV_DIR: ${{ github.workspace }}/out/ci-deps/opencv
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # `dir` is the parent of the Qt directory: 'C:/' installs Qt into
+      # C:\Qt\6.8.3\mingw_64 (the layout the rest of the workflow and
+      # deploy-portable.ps1 expect). Qt Multimedia and Qt PDF are addon
+      # modules, not part of the base Qt archive, so they must be requested
+      # explicitly; the action's cache key includes the module list.
+      - name: Install Qt 6.8.3 (win64_mingw) with Qt Multimedia, Qt PDF and the MinGW 13.1.0 tools
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: '6.8.3'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_mingw'
+          modules: 'qtmultimedia qtpdf'
+          tools: 'tools_mingw1310'
+          dir: 'C:/'
+          cache: true
+
+      - name: Restore the dependency cache (OpenCV / ONNX Runtime / models)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: out/ci-deps
+          key: ci-deps-${{ env.DEPS_REVISION }}-opencv-4.14.0-ort-1.32.0-models-ocr-v1
+
+      - name: Assemble and verify dependencies
+        run: |
+          $env:Path = "C:\Qt\Tools\mingw1310_64\bin;C:\Qt\6.8.3\mingw_64\bin;$env:Path"
+          powershell -ExecutionPolicy Bypass -File scripts/ci/setup-windows-ci-deps.ps1 `
+              -DepsRoot "$env:GITHUB_WORKSPACE\out\ci-deps" -Jobs $env:NUMBER_OF_PROCESSORS
+
+      - name: Configure (preset windows-mingw-ci)
+        run: |
+          $env:Path = "C:\Qt\Tools\mingw1310_64\bin;C:\Qt\6.8.3\mingw_64\bin;$env:Path"
+          cmake --preset windows-mingw-ci
+
+      - name: Build (warnings are errors)
+        run: |
+          $env:Path = "C:\Qt\Tools\mingw1310_64\bin;C:\Qt\6.8.3\mingw_64\bin;$env:Path"
+          cmake --build --preset windows-mingw-ci --parallel $env:NUMBER_OF_PROCESSORS
+
+      - name: Test (full CTest suite incl. model-backed suites)
+        run: |
+          $env:Path = "C:\Qt\Tools\mingw1310_64\bin;C:\Qt\6.8.3\mingw_64\bin;$env:Path"
+          ctest --preset windows-mingw-ci
+
+      # ----- Portable bundle (manual runs and version tags) ----------------
+
+      - name: Build the portable bundle
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: |
+          $env:Path = "C:\Qt\Tools\mingw1310_64\bin;C:\Qt\6.8.3\mingw_64\bin;$env:Path"
+          powershell -ExecutionPolicy Bypass -File scripts/deploy-portable.ps1 `
+              -QtBin 'C:\Qt\6.8.3\mingw_64\bin' `
+              -MingwBin 'C:\Qt\Tools\mingw1310_64\bin' `
+              -VietocrDir "$env:GITHUB_WORKSPACE\out\ci-deps\vietocr-onnx" `
+              -BuildAppDir "$env:GITHUB_WORKSPACE\out\build\windows-mingw-ci\app"
+
+      - name: Upload the portable bundle artifact
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ExamScanner-portable
+          path: out/deploy/ExamScanner
+          if-no-files-found: error
+
+  # Publishes the release from the uploaded artifact only - this job alone
+  # holds the contents-write token, and only for tag pushes.
+  release:
+    name: Publish release (tags)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows-mingw
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download the portable bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ExamScanner-portable
+          path: bundle
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $zip = "ExamScanner-$tag-portable.zip"
+          Compress-Archive -Path bundle -DestinationPath $zip
+          $exists = gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+              # A re-run of the same tag uploads over the existing release.
+              gh release upload $tag $zip --clobber
+          } else {
+              gh release create $tag $zip --title "ExamScanner $tag" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit 1 }

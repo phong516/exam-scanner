@@ -50,8 +50,10 @@ struct ScanOutcome {
         /// A new page was preprocessed and graded; the student result is
         /// attached and the page is now processed.
         StudentCompleted,
-        /// OCR mode: a new page arrived whose student info could not be
-        /// read confidently enough (spec 4.2). The best guesses are in
+        /// A new page arrived that cannot start scanning on its own
+        /// (spec 4.2): in OCR mode its student info could not be read
+        /// confidently enough; in manual mode the supplied identity is
+        /// blank or whitespace-only. The best guesses are in
         /// identityGuess/identityConfidence; the page waits for the
         /// operator, who must confirm or correct it via confirmIdentity().
         /// Presenting a different page replaces the pending one.
@@ -71,12 +73,13 @@ struct ScanOutcome {
     /// (zeroed for PreprocessFailed). Intended for drawing the paper
     /// border in the UI (spec 4.3).
     std::array<PaperCorner, 4> paperCorners{};
-    /// OCR mode only: best-effort student identity read from the page's
-    /// student-info boxes, populated for IdentityNeeded (and for
-    /// StudentCompleted when OCR supplied the identity).
+    /// Best-effort student identity: the OCR read of the page's
+    /// student-info boxes, or the trimmed manual identity; populated for
+    /// IdentityNeeded (and for StudentCompleted when OCR supplied the
+    /// identity).
     StudentIdentity identityGuess;
     /// OCR mode only: the smaller of the name/class recognition
-    /// confidences (0..1); 0 when no OCR ran.
+    /// confidences (0..1); 0 when no OCR ran (always 0 in manual mode).
     double identityConfidence = 0.0;
     /// English diagnostic for the failure kinds.
     std::string message;
@@ -97,7 +100,10 @@ struct ScanOutcome {
 ///
 /// Identity (spec 4.2) comes in two modes:
 /// - Manual (default): the caller supplies the student identity per
-///   frame via the three-argument processFrame().
+///   frame via the three-argument processFrame(). The supplied fields are
+///   trimmed; a blank or whitespace-only name or class is never archived:
+///   the page is returned as IdentityNeeded and goes through the same
+///   operator confirmation flow as an uncertain OCR read.
 /// - OCR: after setIdentityRecognizer(), the one-argument processFrame()
 ///   reads the student-info boxes of every NEW page (never repeated for
 ///   the same page). Identity that is confidently read completes the
@@ -118,8 +124,11 @@ public:
     ScanSession(core::AnswerKey answerKey, imaging::SheetLayout layout);
 
     /// Manual identity mode: runs one raw frame through the whole
-    /// pipeline with a caller-supplied identity. Deterministic; never
-    /// throws for expected failures.
+    /// pipeline with a caller-supplied identity. Both fields are trimmed
+    /// before use; a blank or whitespace-only field never completes the
+    /// page — the outcome is IdentityNeeded and the page waits for
+    /// confirmIdentity(), like an uncertain OCR read. Deterministic;
+    /// never throws for expected failures.
     ScanOutcome processFrame(const cv::Mat& rawFrame,
                              const std::string& studentName,
                              const std::string& className);
@@ -145,26 +154,29 @@ public:
         std::shared_ptr<const recognition::VietOcrTextRecognizer> recognizer,
         double identityMinConfidence = 0.75);
 
-    /// OCR mode: grades the page waiting for the operator with the
-    /// confirmed (possibly corrected) identity and completes the student.
-    /// `expectedPageId` must be the pageId from the IdentityNeeded
-    /// outcome: a stale request (a different page became pending in the
-    /// meantime, e.g. the operator swapped sheets behind the dialog) is
-    /// rejected with NoPendingPage without touching the pending page.
-    /// An identity with an empty name or class is rejected with
-    /// IdentityNeeded and the page stays available for correction.
+    /// Grades the page waiting for the operator (an OCR read or manual
+    /// identity that needs confirmation) with the confirmed (possibly
+    /// corrected) identity and completes the student. Both fields are
+    /// trimmed. `expectedPageId` must be the pageId from the
+    /// IdentityNeeded outcome: a stale request (a different page became
+    /// pending in the meantime, e.g. the operator swapped sheets behind
+    /// the dialog) is rejected with NoPendingPage without touching the
+    /// pending page. An identity whose trimmed name or class is blank is
+    /// rejected with IdentityNeeded and the page stays available for
+    /// correction.
     ScanOutcome confirmIdentity(const StudentIdentity& identity, int expectedPageId);
 
-    /// OCR mode: drops the page waiting for the operator (the operator
-    /// cancels the dialog or removes the sheet). `expectedPageId` guards
-    /// against stale cancellations the same way. Returns NoPendingPage
-    /// when nothing (or nothing matching) is pending.
+    /// Drops the page waiting for the operator (the operator cancels the
+    /// dialog or removes the sheet). `expectedPageId` guards against
+    /// stale cancellations the same way. Returns NoPendingPage when
+    /// nothing (or nothing matching) is pending.
     ScanOutcome dropPendingPage(int expectedPageId);
 
     /// Number of students completed so far in this session.
     int completedCount() const noexcept { return completed_; }
 
-    /// OCR mode: whether a page is currently waiting for the operator.
+    /// Whether a page is currently waiting for the operator (both
+    /// identity modes).
     bool hasPendingPage() const noexcept { return hasPending_; }
 
 private:
@@ -186,7 +198,7 @@ private:
     recognition::GeometryBubbleRecognizer recognizer_;
     std::shared_ptr<const recognition::VietOcrTextRecognizer> identityOcr_;
     double identityMinConfidence_ = 0.75;
-    /// Deskewed page waiting for identity confirmation (OCR mode).
+    /// Deskewed page waiting for identity confirmation (both modes).
     cv::Mat pendingDeskewed_;
     int pendingPageId_ = 0;
     bool hasPending_ = false;

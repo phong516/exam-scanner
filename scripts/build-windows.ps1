@@ -1,19 +1,24 @@
 <#
 .SYNOPSIS
-    Builds the Exam Scanner application on Windows using CMake presets.
+    LEGACY/UNVERIFIED: MSVC + vcpkg build helper. Not the supported build path.
 
 .DESCRIPTION
-    Configures, builds, and optionally tests the project with the MSVC
-    (Visual Studio 2022) toolchain and the vcpkg dependency manager.
+    LEGACY/UNVERIFIED - the verified build path is the MinGW CMake presets
+    (windows-mingw / windows-mingw-ci; see README.md). Qt, OpenCV and ONNX
+    Runtime are consumed as prebuilt/pinned dependencies and are NOT resolved
+    by vcpkg, so this script cannot currently produce a working build without
+    manual dependency setup.
 
-    Requirements:
+    Kept for reference only. Its original intent was to configure, build,
+    and optionally test the project with the MSVC (Visual Studio 2022)
+    toolchain and the vcpkg dependency manager.
+
+    Original requirements (legacy):
       - Windows 10 or later
       - Visual Studio 2022 with the "Desktop development with C++" workload
       - CMake 3.21 or newer (bundled with Visual Studio)
       - vcpkg with the VCPKG_ROOT environment variable pointing to its
-        checkout. Not strictly required until the third-party dependencies
-        (Qt, OpenCV, ONNX Runtime) are introduced; bypass the check with
-        -SkipVcpkgCheck in the meantime.
+        checkout.
 
 .PARAMETER Configuration
     Build configuration: Debug or Release. Default: Release.

@@ -1,8 +1,10 @@
 # Testing Strategy
 
-Status: foundation stage. The harness described here exists and is
-exercised by two tests; the module-specific suites arrive with their
-milestones.
+Status: **24 CTest suites, all passing on the verified native Windows
+MinGW toolchain** (the full table is §6; four suites are model-backed
+and register only when `EXAM_SCANNER_VIETOCR_MODELS` is configured, so a
+models-less checkout runs 20). Never verified: MSVC preset, Linux
+presets, real cameras, real scanned sheets, real handwriting.
 
 ## 1. Principles
 
@@ -47,12 +49,12 @@ milestones.
 | Module        | Level                | What is verified                                                       |
 |---------------|----------------------|------------------------------------------------------------------------|
 | `core`        | unit                 | value-type invariants, version plumbing (exists today)                 |
-| `grading`     | unit (exhaustive)   | single/multi-choice scoring, partial credit, wrong/blank/multiple marks, points arithmetic, tie-breaks in summary |
-| `imaging`     | integration (fixtures) | deskew accuracy on synthetic skew, corner detection, layout detection on good/degraded sheets |
-| `recognition` | integration (fixtures) | marked vs blank bubbles, threshold margins, ambiguous marks flagged, model inference against golden labels |
+| `grading`     | unit (exhaustive)   | single/multi-choice classification rules, exact-set scoring per spec §6.1, wrong/blank/multiple marks, uncertain/invalid handling |
+| `imaging`     | integration (fixtures) | deskew accuracy on synthetic skew, corner detection, layout validation, quality metrics, page tracking |
+| `recognition` | integration (fixtures) | marked vs blank bubbles, threshold margins, ambiguous marks flagged, OCR golden reads, exam-paper line detection/layout/circles |
 | `capture`     | unit + manual        | file import (formats, ordering); camera: manual checklist (device enumeration, frame grab) |
-| `storage`     | integration          | schema round-trip: save → reopen → equal values; migration of schema versions |
-| `export`      | unit                 | CSV quoting (commas, quotes, newlines, unicode), column order, empty results |
+| `storage`     | integration          | INI-backed preferences round-trip (QSettings; **no database** — the contract forbids one) |
+| `export`      | unit                 | CSV quoting (commas, quotes, newlines, unicode), formula-injection neutralization, column order, empty results |
 | `ui`/`app`    | manual checklist     | workflow walkthroughs; kept in `docs/` when added                      |
 
 Performance smoke test (M4+): processing one 12 MP sheet through
@@ -73,14 +75,41 @@ ctest --preset linux-debug
 ctest --test-dir out/build/<preset> -R core.version --output-on-failure
 ```
 
-## 5. Continuous integration (planned, not set up)
+## 5. Continuous integration (GitHub Actions)
 
-- GitHub Actions on `windows-latest`: configure + build + ctest with
-  the `windows-msvc` preset and vcpkg manifest, dependency cache on the
-  vcpkg binary cache. Added together with M2 (when the vcpkg manifest
-  lands) so the pipeline tests something meaningful.
-- Optional later: `ubuntu-latest` job running the dependency-free
-  `core`/`grading` suites to guard Linux portability of domain logic.
+`.github/workflows/ci.yml` runs on every push and pull request, plus manual
+dispatch. One job mirrors the verified local toolchain exactly — it is a
+rehearsal-confirmed pipeline, not an approximation:
+
+- **Toolchain**: `windows-latest`, Qt 6.8.3 (`win64_mingw`) with Qt's MinGW
+  13.1.0 tools, installed via `jurplel/install-qt-action` to `C:\Qt`.
+  The `qtmultimedia` and `qtpdf` addon modules are installed alongside the
+  base Qt archive (they are not included by default; `src/capture`
+  requires `qtmultimedia`); `dir: 'C:/'` puts Qt at
+  `C:\Qt\6.8.3\mingw_64` because the action appends `Qt` to `dir`.
+- **Dependencies**: `scripts/ci/setup-windows-ci-deps.ps1` downloads,
+  SHA-256-verifies and assembles everything under `out/ci-deps` (cached by
+  `actions/cache`): the official ONNX Runtime 1.32.0 win-x64 release, the
+  VietOCR `ocr-v1` models (det/encoder/decoder/json), and a static OpenCV
+  4.14.0 MinGW build (`core,imgproc,imgcodecs`; source pinned to the
+  4.14.0 tag + commit). Note `-DWITH_ADE=OFF`: with gapi excluded by
+  the build list, OpenCV still exports an `ade` target whose library it
+  never installs, and any consumer's `find_package(OpenCV)` then fails on
+  the dangling reference.
+- **Build/test**: the `windows-mingw-ci` CMake preset (dependency locations
+  come from `CI_QT_PREFIX`/`CI_OPENCV_DIR`/`CI_ONNXRUNTIME_ROOT`/
+  `CI_MODELS_ROOT` env vars instead of machine-local paths) with
+  `EXAM_SCANNER_WARNINGS_AS_ERRORS=ON`; then the full CTest suite,
+  including the model-backed suites — so all 24 suites run in CI.
+- **CD**: on `v*` tags and manual dispatch the job also builds the portable
+  bundle (`scripts/deploy-portable.ps1`, parameterized) and uploads it as an
+  artifact; tags additionally publish a GitHub release with the zipped
+  bundle.
+
+The pipeline was rehearsed locally end-to-end (bootstrap from scratch into a
+clean directory, configure/build/ctest with the CI preset) before the first
+CI run. Linux runners are deliberately not covered: the linux presets have
+never been verified (Windows-first platform strategy).
 
 ## 6. Current suite
 
@@ -96,7 +125,7 @@ ctest --test-dir out/build/<preset> -R core.version --output-on-failure
 | `imaging.preprocess` | `test_imaging_preprocess` | paper detection, quad ordering, warp, rejections |
 | `imaging.quality`  | `test_imaging_quality`  | sharpness/brightness/contrast metrics and gates |
 | `imaging.page_tracker` | `test_imaging_page_tracker` | page tracking: new/same/duplicate/uncertain verdicts, dark pages, handwriting |
-| `session.scan`     | `test_session_scan`    | ScanSession manual identity workflow: completion, duplicates, failures, key/layout compatibility (model-free) |
+| `session.scan`     | `test_session_scan`    | ScanSession manual identity workflow: completion, duplicates, failures, key/layout compatibility (model-free); identity validation — blank/whitespace manual identity is parked for confirmation and never archived, confirmation rejections keep the page pending, identities are trimmed before grading, lowercase answer keys construct successfully |
 | `session.identity` | `test_session_identity` | ScanSession OCR identity mode: confident reads auto-complete, uncertain ones wait, stale/empty confirmations rejected (needs the VietOCR models; registered only when configured) |
 | `recognition.classifier` | `test_recognition_mark_classifier` | mark-style classification against the fixture matrix |
 | `recognition.pipeline` | `test_recognition_pipeline` | render → distort → preprocess → recognize → grade |
@@ -107,9 +136,9 @@ ctest --test-dir out/build/<preset> -R core.version --output-on-failure
 | `recognition.exam_circles` | `test_recognition_exam_circles` | M8 E4 circled-answer detection, model-free: colored-ink separation (blue/purple pens pass, black pen and blank pages produce nothing), construction-region geometry, wobbly-ring sweeps (40 seeds/colors/sizes), partial arcs → Uncertain, double circles → Uncertain, stray strokes → Uncertain, trailing-question handling, error paths |
 | `recognition.detector` | `test_recognition_detector` | M8 E1 det.onnx text-line detection: open/bad-input errors, blank page, and the exam-fixture gate — ≥ 40 lines, valid boxes, ≥ 95% text-ink row and ≥ 90% pixel coverage, grayscale-vs-color parity (needs the models; registered only when configured) |
 | `recognition.page_ocr` | `test_page_text_reader` | M8 E2 page text reader: detector boxes + VietOCR per line on the exam fixture — all "Câu 1–8" stems (anchored), header lines and pinned option texts with diacritics intact, exactly 8 option lines per letter A–D; plus the E3 end-to-end layout reconstruction (8 questions × A–D) and the E4 end-to-end circled-answer detection (8/8 answers, no uncertain questions; ink-erasure re-parse recorded as a measurement) (needs the models; registered only when configured) |
-| `app.config`      | `test_app_config`      | the interim JSON exam-config loader: demo config round-trip, malformed JSON, key/layout incompatibilities |
+| `app.config`      | `test_app_config`      | the interim JSON exam-config loader: demo config round-trip, malformed JSON, key/layout incompatibilities, lowercase answer letters normalized to uppercase (out-of-range letters still rejected) |
 | `app.settings`   | `test_app_settings`    | INI-backed preferences: empty defaults, cross-instance round-trip, raw INI format, defaults after removal |
-| `exporter.csv`    | `test_exporter_csv`    | CSV export bytes: UTF-8 BOM, Vietnamese headers, RFC 4180 quoting, CRLF line endings, both error paths |
+| `exporter.csv`    | `test_exporter_csv`    | CSV export bytes: UTF-8 BOM, Vietnamese headers, RFC 4180 quoting, CRLF line endings, formula-injection neutralization (leading `= + - @` tab CR → `'` prefix), both error paths |
 
 The M8 exam fixture `tests/fixtures/exam/sample-exam-page.png` is a 2x-scale
 headless-Edge render of `samples/de-thi-hoa-10-hk1-2022-2023.md`, cropped to

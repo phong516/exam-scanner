@@ -51,7 +51,12 @@ void validateCompatibility(const core::AnswerKey& key, const imaging::SheetLayou
             throw std::invalid_argument("answer key option count does not match the sheet layout");
         }
         for (const std::string& answer : key.entries[i].correctAnswers) {
-            const int letter = answer.empty() ? 0 : static_cast<unsigned char>(answer[0]) - 'A';
+            // core::validateAnswerKey accepts lowercase letters and
+            // normalizes them, so the range check here must be
+            // case-insensitive as well (the stored key is not modified).
+            const int letter = answer.empty()
+                ? 0
+                : std::toupper(static_cast<unsigned char>(answer[0])) - 'A';
             if (letter < 0 || letter >= options) {
                 throw std::invalid_argument(
                     "answer key correct answer is outside the sheet layout's options");
@@ -150,8 +155,27 @@ ScanOutcome ScanSession::processFrame(const cv::Mat& rawFrame,
         break;
     }
 
-    completePage(preprocessed.deskewed, consideration.pageId,
-                 StudentIdentity{studentName, className}, outcome);
+    // A different page replaces whatever was waiting for the operator.
+    clearPending();
+
+    // Manual identity is trimmed and validated before it can complete the
+    // page: a blank or whitespace-only field would archive an
+    // unidentified student. Such a page waits for the operator exactly
+    // like an uncertain OCR read (spec 4.2).
+    const StudentIdentity identity{trim(studentName), trim(className)};
+    if (identity.name.empty() || identity.className.empty()) {
+        pendingDeskewed_ = preprocessed.deskewed.clone();
+        pendingPageId_ = consideration.pageId;
+        hasPending_ = true;
+        outcome.kind = ScanOutcome::Kind::IdentityNeeded;
+        outcome.pageId = consideration.pageId;
+        outcome.identityGuess = identity;
+        outcome.identityConfidence = 0.0;
+        outcome.message = "manual identity is blank; confirmation required";
+        return outcome;
+    }
+
+    completePage(preprocessed.deskewed, consideration.pageId, identity, outcome);
     return outcome;
 }
 
@@ -240,13 +264,15 @@ ScanOutcome ScanSession::confirmIdentity(const StudentIdentity& identity, int ex
         outcome.message = "the confirmation is stale: a different page is pending";
         return outcome;
     }
-    if (identity.name.empty() || identity.className.empty()) {
-        // An empty identity would archive an unidentified student; the
-        // page stays available for correction.
+    // Surrounding whitespace is not identity: a blank or whitespace-only
+    // field would archive an unidentified student, so the page stays
+    // available for correction.
+    const StudentIdentity trimmed{trim(identity.name), trim(identity.className)};
+    if (trimmed.name.empty() || trimmed.className.empty()) {
         outcome.kind = ScanOutcome::Kind::IdentityNeeded;
         outcome.pageId = pendingPageId_;
-        outcome.identityGuess = identity;
-        outcome.message = "identity must not be empty";
+        outcome.identityGuess = trimmed;
+        outcome.message = "identity must not be blank";
         return outcome;
     }
 
@@ -254,7 +280,7 @@ ScanOutcome ScanSession::confirmIdentity(const StudentIdentity& identity, int ex
     const int pageId = pendingPageId_;
     clearPending();
     outcome.pageId = pageId;
-    completePage(deskewed, pageId, identity, outcome);
+    completePage(deskewed, pageId, trimmed, outcome);
     return outcome;
 }
 
