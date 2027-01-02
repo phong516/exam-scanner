@@ -128,6 +128,12 @@ function Save-VerifiedFile([string]$Url, [string]$Target, [string]$Sha256, [stri
 # pinned commit/tag plus the SHA-256 of OpenCVConfig.cmake and the three
 # static libraries the build links, so a restored cache that is incomplete or
 # corrupted is detected and rebuilt.
+#
+# NOTE: OpenCV's static MinGW libraries carry the version suffix
+# (libopencv_core4140.a for 4.14.0), so each required library is located by
+# an exact-prefix glob that must match exactly one file - a fixed
+# un-versioned name silently matches nothing and would misreport every
+# completed install as incomplete.
 
 function Get-OpenCvManifest([string]$InstallDir, [string]$Commit, [string]$Tag)
 {
@@ -136,15 +142,17 @@ function Get-OpenCvManifest([string]$InstallDir, [string]$Commit, [string]$Tag)
         -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $config) { return $null }
     $staticLibDir = Join-Path $InstallDir 'x64\mingw\staticlib'
+    if (-not (Test-Path $staticLibDir)) { return $null }
     $lines = @(
         "commit=$Commit"
         "tag=$Tag"
         "OpenCVConfig.cmake=$((Get-FileHash -Algorithm SHA256 -LiteralPath $config.FullName).Hash)"
     )
-    foreach ($lib in @('libopencv_core.a', 'libopencv_imgproc.a', 'libopencv_imgcodecs.a')) {
-        $libPath = Join-Path $staticLibDir $lib
-        if (-not (Test-Path $libPath)) { return $null }
-        $lines += "$lib=$((Get-FileHash -Algorithm SHA256 -LiteralPath $libPath).Hash)"
+    foreach ($base in @('core', 'imgproc', 'imgcodecs')) {
+        $found = @(Get-ChildItem -LiteralPath $staticLibDir -Filter "libopencv_$base*.a" `
+            -ErrorAction SilentlyContinue)
+        if ($found.Count -ne 1) { return $null }
+        $lines += "$($found[0].Name)=$((Get-FileHash -Algorithm SHA256 -LiteralPath $found[0].FullName).Hash)"
     }
     return ($lines -join "`n")
 }
