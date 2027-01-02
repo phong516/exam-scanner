@@ -319,10 +319,14 @@ per side would misreport partial sheets as `MissingQuestionMarks`).
 
 ## 5. PDF parsing — investigation, options, limitations
 
-**Verified environment facts (2026-12-29):**
+**Verified environment facts (updated 2027-01-02):**
 
-- The installed Qt 6.8.3 `mingw_64` kit does **not** include the QtPdf
-  module (no `QtPdf` headers, no `Qt6Pdf*` libs).
+- The Qt 6.8.3 `mingw_64` kit **includes the QtPdf module** (installed
+  by the user after the 2026-12-29 check that found it missing):
+  `QtPdf/QtPdfQuick/QtPdfWidgets` headers, `lib\cmake\Qt6Pdf`,
+  `libQt6Pdf*.a` import libs and `Qt6Pdf*.dll` runtime — T1's local
+  prerequisite is resolved. CI installs the same addon via the
+  workflow's `qtpdf` module entry.
 - Qt 6.8's `QPdfDocument` API provides `getAllText(page)` → text with
   bounding polygons, `getSelection(page, start, end)`,
   `getSelectionAtIndex`, `pagePointSize`, and `render(page, imageSize)`
@@ -494,21 +498,29 @@ sequencing decision, not a scope cut.
 
 ## 9. Open design decisions (user input required; revised 2027-01-02)
 
-1. **Approve adding the QtPdf module** to the Qt 6.8.3 kit (Qt
-   Maintenance Tool) and to CI — required for T1.
+1. ~~Approve adding the QtPdf module~~ **RESOLVED 2027-01-02**: the user
+   installed the Qt Pdf addon into the Qt 6.8.3 `mingw_64` kit
+   (verified: headers, CMake config, import libs, DLLs); CI installs
+   it via the workflow's `qtpdf` module. No approval outstanding.
 2. **Provide a real answer-sheet PDF** (the form the school actually
    uses, ideally all variants of one exam) plus the answer-key files —
-   T1/T3/T9 input. A scan/photo of a blank sheet helps but a digital
-   PDF is the import target; **photos of a few real filled sheets**
-   are the T9 calibration input.
-3. **Confirm the exam-code presentation on the answer sheet**: printed
+   T1/T3/T9 input. The user will send it later. **Stopgap agreed:** T1
+   can start against a synthetic national-style answer-sheet PDF
+   generated offline, and swap in the real form when it arrives.
+3. **Provide photos of real filled sheets** — T9 calibration input.
+   (Note: image attachments do not reach the agent in this chat; save
+   them as files into the repository, e.g. `samples/photos/` or
+   `tests/fixtures/sheets/`, and give the paths — they become
+   calibration fixtures and can be inspected by image-capable
+   subagents.)
+4. **Confirm the exam-code presentation on the answer sheet**: printed
    or handwritten, digit count, and where the field sits on the form.
-4. **Confirm the name/class fields on the sheet** — printed label lines
+5. **Confirm the name/class fields on the sheet** — printed label lines
    ("Họ và tên: ...") like the exam paper, or boxed fields; this shapes
    the common-template regions.
-5. **How many sides** the school's form has for a full exam (single A4
+6. **How many sides** the school's form has for a full exam (single A4
    side vs double-sided) — bounds the T8 accumulation.
-6. Whether image-only PDF support (import-time OCR) should be
+7. Whether image-only PDF support (import-time OCR) should be
    prioritized after the MVP or left indefinitely deferred.
 
 (The answer-key input format is already decided — CSV plus a typed
